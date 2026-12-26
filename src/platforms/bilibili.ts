@@ -15,6 +15,8 @@ import {
 } from './tools.ts'
 import { postText, biliCategories, biliDeclarations } from '../shared.ts'
 
+import { addBiliTags } from './videoChecks.ts'
+
 export async function chooseBiliCategory(frame: Editor, category: string) {
   if (!biliCategories.some((x) => x === category)) throw new StepError('B 站分区无效')
   const current = visible(frame, '.select-controller .select-item-cont')
@@ -99,10 +101,7 @@ export const bilibili: Adapter = {
       visible(frame, 'input[placeholder*="标签"],input[placeholder*="回车"],.tag-input-wrp input'),
       '视频标签',
     )
-    for (const t of d.tags) {
-      await tag.fill(t)
-      await tag.press('Enter')
-    }
+    await addBiliTags(tag, d.tags)
     await write(
       frame,
       '.ql-editor[contenteditable=true],.desc-container [contenteditable=true],textarea[placeholder*="简介"],.desc-textarea',

@@ -64,7 +64,7 @@ const fixtures: [Platform, Kind, string][] = [
        <div class="bcc-select-option-list" hidden><button class="bcc-option" onclick="this.parentNode.previousElementSibling.value=this.innerText;this.parentNode.hidden=true">含AI生成内容</button></div></div>
        <div class="select-controller"><p class="select-item-cont" onclick="document.querySelector('.drop-list-v2-item').hidden=false">vlog</p></div>
        <button class="drop-list-v2-item" title="音乐" hidden onclick="document.querySelector('.select-item-cont').innerText=this.innerText">音乐</button>
-       <input placeholder="输入标签"><div class="ql-editor" contenteditable="true"></div>` +
+       <div><input placeholder="输入标签" onkeydown="if(event.key==='Enter'){const chip=document.createElement('div');chip.innerText=this.value;this.before(chip);this.value=''}"></div><div class="ql-editor" contenteditable="true"></div>` +
       btn('立即投稿'),
   ],
   [

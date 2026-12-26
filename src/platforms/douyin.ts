@@ -13,6 +13,8 @@ import {
   type Adapter,
 } from './tools.ts'
 import { withTags } from '../shared.ts'
+import { waitDouyinChecks } from './videoChecks.ts'
+
 export const douyin: Adapter = {
   url: 'https://creator.douyin.com/creator-micro/content/upload',
   ready: 'input[type=file][accept*="video"],input[type=file][accept*="mp4"], [class*="upload-btn"]',
@@ -42,6 +44,7 @@ export const douyin: Adapter = {
       await panel.waitFor({ state: 'hidden', timeout: 25000 })
       await slots.first().waitFor({ state: 'hidden', timeout: 15000 })
     }
+    await waitDouyinChecks(p)
     return button(p, /^发\s*布$/)
   },
   afterClick: (p) => confirmDialog(p, /^(确认发布|继续发布|确定发布)$/),

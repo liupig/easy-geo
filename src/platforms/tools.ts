@@ -222,8 +222,16 @@ export async function successVisible(p: Page, url: string) {
   }
   return false
 }
-export async function receipt(p: Page, a: Adapter, original: string, timeout = 40000) {
-  const until = Date.now() + timeout
+export async function receipt(
+  p: Page,
+  a: Adapter,
+  original: string,
+  timeout = 40000,
+  notice?: (message: string) => void,
+) {
+  let until = Date.now() + timeout
+  let verifying = false
+  const douyin = original.startsWith('https://creator.douyin.com/')
   while (Date.now() < until) {
     if (p.isClosed()) break
     if (
@@ -234,18 +242,40 @@ export async function receipt(p: Page, a: Adapter, original: string, timeout = 4
     )
       return
     if (await successVisible(p, original)) return
+    if (douyin) {
+      const prompt = p
+        .getByText(/请使用.{0,8}抖音.{0,12}扫码验证|请使用抖音扫码验证/)
+        .filter({ visible: true })
+        .first()
+      if (await prompt.isVisible()) {
+        if (!verifying) {
+          verifying = true
+          until = Date.now() + 300000
+          notice?.('抖音要求本人验证。请用抖音 App 扫描创作窗口的二维码，无需再次点击发布。')
+          await p.bringToFront().catch(() => {})
+        }
+        await sleep(500)
+        continue
+      }
+    }
     if (await challenge(p).isVisible()) throw new StepError('平台要求二次验证，提交结果待核实')
     const alert = visible(
       p,
-      '[role=alert], .el-message--error, .ant-message-error, .semi-toast-error, .byte-message-error',
+      '[role=alert], .el-message--error, .ant-message-error, .semi-toast-error, .byte-message-error, .toaster-v2-wrp.error, .toaster-v2-wrp.warning',
     )
     if (await alert.isVisible()) {
       const text = (await alert.innerText()).trim()
-      if (/失败|错误|请先|请选择|不能为空|不符合|超出|请填写|未通过|不支持/.test(text)) {
+      if (
+        /失败|错误|请先|请选择|不能为空|不符合|超出|请填写|未通过|不支持|开小差|请稍后|正在请求校验|频繁|请完成|已达上限|请勿重复|无法投稿|限制投稿/.test(
+          text,
+        )
+      ) {
         throw new StepError('平台提示「' + text.slice(0, 100) + '」，请核实是否提交')
       }
     }
     await sleep(250)
   }
+  if (verifying)
+    throw new StepError('抖音要求本人扫码验证，未取得投稿回执。请先核对作品管理，避免重复发布')
   throw new StepError('未收到明确的成功回执，请先核实平台记录，避免重复发布')
 }

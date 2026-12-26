@@ -15,6 +15,7 @@ import {
   waitEnabled,
 } from './platforms/tools.ts'
 import { seal } from './session.ts'
+import { observeVideo } from './platforms/videoChecks.ts'
 
 export interface Driver {
   login(id: Platform): Promise<string>
@@ -25,6 +26,7 @@ export interface Driver {
     d: Draft,
     files: string[],
     committing: () => void,
+    notice?: (message: string) => void,
   ): Promise<string | undefined>
   close(): Promise<void>
 }
@@ -119,13 +121,20 @@ export class BrowserDriver implements Driver {
       return snapshot(ctx)
     })
   }
-  async publish(id: Platform, session: string, d: Draft, files: string[], committing: () => void) {
+  async publish(
+    id: Platform,
+    session: string,
+    d: Draft,
+    files: string[],
+    committing: () => void,
+    notice?: (message: string) => void,
+  ) {
     const a = adapters[id],
       url = a.otherUrl?.(d.kind) ?? a.url
     const state = await seal(session, true).catch(() => {
       throw new Expired('无法还原登录状态，请重新登录')
     })
-    return this.run(true, async (b) => {
+    return this.run(id !== 'douyin', async (b) => {
       const ctx = await b.newContext({
         locale: 'zh-CN',
         storageState: JSON.parse(state),
@@ -133,7 +142,7 @@ export class BrowserDriver implements Driver {
         viewport: { width: 1440, height: 960 },
       })
       const p = await open(ctx, url)
-      await publishPage(p, id, d, files, committing)
+      await publishPage(p, id, d, files, committing, notice)
       return snapshot(ctx).catch(() => undefined)
     })
   }
@@ -145,6 +154,7 @@ export async function publishPage(
   d: Draft,
   files: string[],
   committing: () => void,
+  notice?: (message: string) => void,
 ) {
   const a = adapters[id],
     url = a.otherUrl?.(d.kind) ?? a.url
@@ -172,6 +182,16 @@ export async function publishPage(
   await clickSubmit(true)
   const before = p.url()
   begin()
+  if (d.kind === 'video' && (id === 'bilibili' || id === 'douyin')) {
+    return observeVideo(
+      p,
+      id,
+      () => clickSubmit(false),
+      async () => {
+        await Promise.all([receipt(p, a, before, 100000, notice), a.afterClick?.(p)])
+      },
+    )
+  }
   await clickSubmit(false)
   await Promise.all([receipt(p, a, before), a.afterClick?.(p)])
 }

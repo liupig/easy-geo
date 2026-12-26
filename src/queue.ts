@@ -85,6 +85,9 @@ export class Queue {
               this.store.mark(job, p, 'submitting')
               submitted = true
             },
+            (message) => {
+              if (submitted) this.store.mark(job, p, 'submitting', message)
+            },
           )
           if (!submitted) throw new StepError('适配器没有发起提交')
           this.store.mark(job, p, 'accepted', '已收到成功回执，公开展示以平台审核为准')
