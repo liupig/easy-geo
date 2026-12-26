@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFileSync, openAsBlob } from 'node:fs'
+import { readFileSync, writeFileSync, openAsBlob } from 'node:fs'
 import { basename, join } from 'node:path'
 import { homedir } from 'node:os'
 import { randomUUID } from 'node:crypto'
@@ -7,7 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 
 const [action, arg, key] = process.argv.slice(2)
 const usage =
-  'geo.mjs platforms | login <platform> | verify <platform> | upload <file> | check <json> | submit <json> <request-id> | status <job> | wait <job> | recent | retry <job> <platform> | cancel <job> | key'
+  'geo.mjs options [kind] [platform] | generate <input.json> [output.json] [platform] | save <json> | platforms | login <platform> | verify <platform> | upload <file> | check <json> | submit <json> <request-id> | status <job> | wait <job> | recent | retry <job> <platform> | cancel <job> | key'
 const readJSON = (file) => JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
 const segment = (value) => {
   if (!value || !/^[a-zA-Z0-9_-]+$/.test(value)) throw Error(usage)
@@ -52,6 +52,27 @@ async function run() {
       const form = new FormData()
       form.append('file', await openAsBlob(arg), basename(arg))
       return request('media', 'POST', form)
+    }
+    case 'options': {
+      const query = new URLSearchParams()
+      if (arg) query.set('kind', segment(arg))
+      if (key) query.set('platform', segment(key))
+      return request('options?' + query)
+    }
+    case 'generate': {
+      const target = process.argv[5]
+      const result = await request(
+        'ai/generate' + (target ? '?platform=' + segment(target) : ''),
+        'POST',
+        readJSON(arg),
+      )
+      if (!key) return result
+      writeFileSync(key, JSON.stringify(result.draft, null, 2) + '\n', { flag: 'wx', mode: 0o600 })
+      return { file: key, model: result.model, platforms: result.draft.platforms, errors: result.errors }
+    }
+    case 'save': {
+      const d = await request('drafts', 'PUT', readJSON(arg))
+      return { saved: d.kind, platforms: d.platforms }
     }
     case 'check':
       return request('check', 'POST', readJSON(arg))

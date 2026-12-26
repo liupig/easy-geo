@@ -34,7 +34,14 @@ export const juejin: Adapter = {
       p,
       'textarea[placeholder*="摘要"],textarea.abstract-textarea,.summary textarea',
     )
-    if ((await summary.isVisible()) && !(await summary.inputValue()).trim())
+    if (d.summary)
+      await fill(
+        p,
+        'textarea[placeholder*="摘要"],textarea.abstract-textarea,.summary textarea',
+        d.summary,
+        '掘金摘要',
+      )
+    else if ((await summary.isVisible()) && !(await summary.inputValue()).trim())
       await summary.fill(Array.from(d.body).slice(0, 90).join(''))
     return button(p, /^(确定并发布|确认并发布|确认发布|确定发布)$/)
   },

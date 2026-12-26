@@ -6,38 +6,68 @@ import { unlink, open } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
 import { randomUUID, randomBytes } from 'node:crypto'
 import { z } from 'zod'
-import { catalog, issues, type Draft, type Media } from './shared.ts'
+import {
+  catalog,
+  issues,
+  specFor,
+  resolved,
+  supports,
+  variantErrors,
+  type Draft,
+  type Media,
+  type Platform,
+} from './shared.ts'
+import { generateVariants, type Generator } from './ai.ts'
 import { Problem, Store } from './store.ts'
 import { BrowserDriver, type Driver } from './browser.ts'
 import { Queue } from './queue.ts'
 
 const platform = z.enum(catalog.map((p) => p.id))
+const contentKind = z.enum(['video', 'photo', 'article', 'post'])
+const tags = z
+  .array(
+    z
+      .string()
+      .trim()
+      .min(1)
+      .max(30)
+      .regex(/^[^,#，\n]+$/),
+  )
+  .max(10)
+const overrides = z.strictObject({
+  title: z.string().trim().max(100).optional(),
+  body: z.string().max(100000).optional(),
+  tags: tags.optional(),
+  category: z.string().max(32).optional(),
+  summary: z.string().trim().max(120).optional(),
+  biliCategory: z.string().max(32).optional(),
+  biliCover: z.number().int().min(1).max(5).optional(),
+})
 const schema = z.strictObject({
-  kind: z.enum(['video', 'photo', 'article', 'post']),
+  kind: contentKind,
   title: z.string().trim().max(100).default(''),
   body: z.string().max(100000).default(''),
-  tags: z
-    .array(
-      z
-        .string()
-        .trim()
-        .min(1)
-        .max(30)
-        .regex(/^[^,#，\n]+$/),
-    )
-    .max(5)
-    .default([]),
+  tags: tags.default([]),
   media: z.array(z.uuid()).max(9).default([]),
   platforms: z.array(platform).max(catalog.length).default([]),
   original: z.boolean().default(false),
   category: z.string().max(32).default(''),
   biliDeclaration: z.string().max(32).optional(),
   biliCategory: z.string().max(32).optional(),
+  brief: z.string().max(5000).optional(),
+  variants: z.partialRecord(platform, overrides).optional(),
 })
 function draft(body: unknown): Draft {
   const d = schema.parse(body)
   for (const group of [d.media, d.platforms, d.tags]) {
     if (new Set(group).size !== group.length) throw new Problem('平台、素材和标签均不可重复')
+  }
+  for (const id of d.platforms)
+    if (!supports(id, d.kind)) throw new Problem('该平台不支持当前类型 ' + id)
+  for (const id of Object.keys(d.variants ?? {}) as Platform[]) {
+    if (!d.platforms.includes(id)) throw new Problem('独立文案包含未选择的平台 ' + id)
+    const invalid = variantErrors(specFor(id, d.kind), d.variants![id]!)
+    if (invalid.length) throw new Problem(invalid.join('，'))
   }
   return d
 }
@@ -56,7 +86,12 @@ async function verify(path: string, ext: string) {
     await f.close()
   }
 }
-export function server(dir: string, port: number, driver: Driver = new BrowserDriver()) {
+export function server(
+  dir: string,
+  port: number,
+  driver: Driver = new BrowserDriver(),
+  generator?: Generator,
+) {
   const mediaDir = join(dir, 'media')
   mkdirSync(mediaDir, { recursive: true, mode: 0o700 })
   const path = join(dir, 'api-token')
@@ -66,7 +101,7 @@ export function server(dir: string, port: number, driver: Driver = new BrowserDr
   if (!/^[a-f0-9]{64}$/.test(token)) throw Error('API token invalid')
   const store = new Store(dir),
     queue = new Queue(store, driver)
-  const app = Fastify({ logger: false, bodyLimit: 1024 * 1024 })
+  const app = Fastify({ logger: false, bodyLimit: 4 * 1024 * 1024 })
   app.register(multipart, { limits: { fileSize: videoLimit, files: 1, fields: 0 } })
   app.addHook('onRequest', async (req, rep) => {
     rep
@@ -119,6 +154,34 @@ export function server(dir: string, port: number, driver: Driver = new BrowserDr
       rep.type(types[extname(file)]).send(readFileSync(join('dist', file))),
     )
   }
+  app.get('/api/options', async (req) => {
+    const { kind, platform: id } = z
+      .strictObject({ kind: contentKind.optional(), platform: platform.optional() })
+      .parse(req.query)
+    const specs = catalog
+      .filter((s) => !id || s.id === id)
+      .flatMap((s) => s.kinds.filter((k) => !kind || k === kind).map((k) => specFor(s.id, k)))
+    if (!specs.length) throw new Problem('没有符合条件的平台与内容类型')
+    return {
+      specs,
+      usage:
+        'owner 为 ai 的字段可由模型生成，setting 是可选设置，二者写入 variants[平台ID]。user 字段需用户提供，放在请求顶层。unmanaged 为未自动操作的站点选项。',
+    }
+  })
+  let generating = false
+  app.post('/api/ai/generate', async (req) => {
+    const d = draft(req.body)
+    const { platform: id } = z.strictObject({ platform: platform.optional() }).parse(req.query)
+    if (generating) throw new Problem('本机正在生成其他文案，请稍后重试', 409)
+    generating = true
+    try {
+      const result = await generateVariants(d, id ? [id] : d.platforms, generator)
+      const checked = draft(result.draft)
+      return { ...result, draft: checked, errors: validate(checked) }
+    } finally {
+      generating = false
+    }
+  })
   app.get('/api/platforms', async () => ({ platforms: catalog, accounts: store.accounts() }))
   app.post<{ Params: { id: string } }>('/api/platforms/:id/login', async (req, rep) => {
     queue.login(platform.parse(req.params.id))
@@ -181,7 +244,12 @@ export function server(dir: string, port: number, driver: Driver = new BrowserDr
   app.post('/api/check', async (req) => {
     const d = draft(req.body),
       errors = validate(d)
-    return { ok: !errors.length, errors, platforms: d.platforms }
+    return {
+      ok: !errors.length,
+      errors,
+      platforms: d.platforms,
+      previews: Object.fromEntries(d.platforms.map((p) => [p, resolved(d, p)])),
+    }
   })
   app.post('/api/jobs', async (req, rep) => {
     const key = z

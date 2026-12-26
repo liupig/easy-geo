@@ -51,7 +51,8 @@ export const csdn: Adapter = {
       .click({ timeout: 1500 })
       .catch(() => {})
     const summary = visible(p, 'textarea[placeholder*="摘要"]')
-    if ((await summary.isVisible()) && !(await summary.inputValue()).trim())
+    if (d.summary) await fill(p, 'textarea[placeholder*="摘要"]', d.summary, 'CSDN 摘要')
+    else if ((await summary.isVisible()) && !(await summary.inputValue()).trim())
       await summary.fill(Array.from(d.body).slice(0, 120).join(''))
     return button(p, /^(发布文章|确认发布|确定发布)$/)
   },

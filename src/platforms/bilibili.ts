@@ -84,9 +84,13 @@ export const bilibili: Adapter = {
       'input[placeholder*="标题"],.video-title input, .video-info-title input, .title-container input',
       d.title,
     )
-    if (await visible(frame, '.cover-main .cover-empty').isVisible()) {
-      const cover = visible(frame, '.cover-recommend-list .img-item-cover')
-      await click(cover, '首张系统推荐视频帧', 90000)
+    if (d.biliCover || (await visible(frame, '.cover-main .cover-empty').isVisible())) {
+      const index = d.biliCover ?? 1
+      const cover = frame
+        .locator('.cover-recommend-list .img-item-cover')
+        .filter({ visible: true })
+        .nth(index - 1)
+      await click(cover, '第 ' + index + ' 张系统推荐视频帧', 90000)
       await wait(visible(frame, '.cover-main .cover-img'), '已设置的 B 站封面', 30000)
     }
     await declareVideo(frame, d.biliDeclaration)

@@ -1,5 +1,5 @@
 import type { Driver } from './browser.ts'
-import { type Platform } from './shared.ts'
+import { resolved, type Platform } from './shared.ts'
 import { Expired, StepError } from './platforms/tools.ts'
 import { Store, Problem } from './store.ts'
 
@@ -71,7 +71,7 @@ export class Queue {
         this.store.mark(job, p, 'expired', '账号已过期或变更，未提交')
         continue
       }
-      const draft = this.store.job(job).draft
+      const draft = resolved(this.store.job(job).draft, p)
       this.store.mark(job, p, 'preparing')
       this.start(p, async () => {
         let submitted = false

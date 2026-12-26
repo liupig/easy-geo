@@ -29,6 +29,7 @@ import {
   Inbox,
   Hash,
   RotateCw,
+  Sparkles,
 } from 'lucide-react'
 import {
   active,
@@ -42,6 +43,7 @@ import {
   site,
   status,
   supports,
+  resolved,
   type Account,
   type Draft,
   type Job,
@@ -50,6 +52,7 @@ import {
   type Platform,
 } from '../src/shared.ts'
 import './app.css'
+import { Writer, setCategory } from './Writer.tsx'
 
 const sections = [
   ['内容发布', SquarePen],
@@ -83,7 +86,17 @@ function Brand({ id }: { id: Platform }) {
     </span>
   )
 }
+function selectedDraft(d: Draft, platforms: Platform[]) {
+  const variants = { ...d.variants }
+  for (const id of d.platforms) if (!platforms.includes(id)) delete variants[id]
+  return { ...d, platforms, variants }
+}
+function jobName(d: Draft) {
+  const first = resolved(d, d.platforms[0])
+  return first.title || first.body.slice(0, 55)
+}
 function App() {
+  const [writing, setWriting] = useState(false)
   const [page, setPage] = useState(0),
     [online, setOnline] = useState(false)
   const [accounts, setAccounts] = useState<Account[]>([])
@@ -114,8 +127,16 @@ function App() {
   const account = (id: Platform) => accounts.find((a) => a.id === id)
   const ready = filtered.filter((p) => account(p.id)?.state === 'connected').map((p) => p.id)
   const tagText = tags[kind] ?? d.tags.join('，')
+  const independent = selected.filter((id) => d.variants?.[id])
+  const sharedTitle = selected.filter((id) => d.variants?.[id]?.title === undefined)
+  const sharedTags = selected.filter((id) => d.variants?.[id]?.tags === undefined)
+  const maxTags = video && sharedTags.length === 1 && sharedTags[0] === 'bilibili' ? 10 : 5
   const update = (part: Partial<Draft>) =>
-    setDrafts((ds) => ({ ...ds, [kind]: { ...ds[kind], ...part } }))
+    setDrafts((ds) => {
+      const current = ds[kind]
+      const next = part.platforms ? selectedDraft(current, part.platforms) : current
+      return { ...ds, [kind]: { ...next, ...part } }
+    })
   const toast = (s: string) => {
     setMessage(s)
     clearTimeout(timer.current)
@@ -188,7 +209,10 @@ function App() {
           Object.fromEntries(
             Object.values(ds).map((x) => [
               x.kind,
-              { ...x, platforms: x.platforms.filter((k) => k !== id) },
+              selectedDraft(
+                x,
+                x.platforms.filter((k) => k !== id),
+              ),
             ]),
           ) as Record<Kind, Draft>,
       )
@@ -280,7 +304,9 @@ function App() {
           onClick={() => toggle(id)}
         >
           {info}
-          <span className="push ok">已登录</span>
+          <span className="push ok">
+            {checked && d.variants?.[id] ? <span className="writer-pill">独立文案</span> : '已登录'}
+          </span>
           <span className="check">{checked && <Check size={14} />}</span>
         </button>
       )
@@ -405,6 +431,13 @@ function App() {
                 })}
               </div>
               <fieldset disabled={busy || loading}>
+                {independent.length > 0 && (
+                  <button className="writer-notice" onClick={() => setWriting(true)}>
+                    <Sparkles size={17} />
+                    {independent.length} 个平台使用独立文案 · 查看和编辑
+                    <small>共用稿的修改只影响各平台尚未单独填写的字段。</small>
+                  </button>
+                )}
                 {(video || photo) && (
                   <>
                     <input
@@ -467,7 +500,7 @@ function App() {
                 {kind !== 'post' && (
                   <label>
                     {video ? '视频标题' : photo ? '图文标题' : '文章标题'}
-                    <b>*</b>
+                    {(!selected.length || sharedTitle.length > 0) && <b>*</b>}
                     <div className="input">
                       <input
                         value={d.title}
@@ -477,11 +510,11 @@ function App() {
                       />
                       <small>
                         {Array.from(d.title).length} /{' '}
-                        {selected.includes('xiaohongshu')
+                        {sharedTitle.includes('xiaohongshu')
                           ? 20
-                          : selected.includes('douyin')
+                          : sharedTitle.includes('douyin')
                             ? 30
-                            : selected.includes('bilibili')
+                            : video && sharedTitle.includes('bilibili')
                               ? 80
                               : 100}
                       </small>
@@ -490,7 +523,9 @@ function App() {
                 )}
                 <label>
                   {video ? '视频描述' : article ? '文章正文' : photo ? '图文正文' : '动态内容'}
-                  {!video && <b>*</b>}
+                  {!video &&
+                    (!selected.length ||
+                      selected.some((id) => d.variants?.[id]?.body === undefined)) && <b>*</b>}
                   <div className="input body">
                     <textarea
                       className={article || kind === 'post' ? 'long' : ''}
@@ -513,7 +548,7 @@ function App() {
                   <div className="input">
                     <Hash size={16} />
                     <input
-                      placeholder="多个标签用逗号分隔，最多 5 个"
+                      placeholder={'多个标签用逗号分隔，最多 ' + maxTags + ' 个'}
                       value={tagText}
                       onChange={(e) => {
                         const val = e.target.value
@@ -526,13 +561,18 @@ function App() {
                         })
                       }}
                     />
-                    <small>{d.tags.length} / 5</small>
+                    <small>
+                      {d.tags.length} / {maxTags}
+                    </small>
                   </div>
                 </label>
                 {selected.includes('juejin') && (
                   <label>
                     掘金分类
-                    <select value={d.category} onChange={(e) => update({ category: e.target.value })}>
+                    <select
+                      value={resolved(d, 'juejin').category}
+                      onChange={(e) => update(setCategory(d, 'juejin', e.target.value))}
+                    >
                       <option value="">请选择分类</option>
                       {categories.map((c) => (
                         <option key={c}>{c}</option>
@@ -557,8 +597,8 @@ function App() {
                     <label>
                       B 站分区
                       <select
-                        value={d.biliCategory ?? ''}
-                        onChange={(e) => update({ biliCategory: e.target.value })}
+                        value={resolved(d, 'bilibili').biliCategory ?? ''}
+                        onChange={(e) => update(setCategory(d, 'bilibili', e.target.value))}
                       >
                         <option value="">使用平台推荐分区</option>
                         {biliCategories.map((x) => (
@@ -609,6 +649,14 @@ function App() {
                   </button>
                 </div>
                 <div className="rows">{filtered.map((p) => accountRow(p.id))}</div>
+                <button
+                  className="writer-open"
+                  disabled={busy || loading}
+                  onClick={() => (selected.length ? setWriting(true) : toast('请先选择要写稿的平台'))}
+                >
+                  <Sparkles size={17} />
+                  AI 分平台写稿
+                </button>
                 <div className="security">
                   <ShieldCheck size={16} />
                   登录状态在本机加密保存，过期后需重新登录
@@ -661,7 +709,7 @@ function App() {
                 <div className="section-title">
                   <h2>
                     <em>{kinds[job.draft.kind]}</em>
-                    {job.draft.title || job.draft.body.slice(0, 55)}
+                    {jobName(job.draft)}
                   </h2>
                   {job.deliveries.some((x) => x.state === 'queued') && (
                     <button
@@ -729,6 +777,20 @@ function App() {
           </button>
         </div>
       )}
+      {writing && (
+        <Writer
+          initial={d}
+          accounts={accounts}
+          media={media}
+          generate={(draft, p) => api('ai/generate' + (p ? '?platform=' + p : ''), 'POST', draft)}
+          close={() => setWriting(false)}
+          apply={(draft) => {
+            update(draft)
+            setWriting(false)
+            toast('已应用到工作台。点击保存草稿可保留到下次打开。')
+          }}
+        />
+      )}
       {docs && (
         <div className="backdrop" onClick={() => setDocs(false)}>
           <section
@@ -746,7 +808,9 @@ function App() {
             </div>
             <h3>使用 AI Skill</h3>
             <p>安装项目中的 easy-geo 技能后，直接告诉 AI 要用哪个文件、发往哪些平台。</p>
-            <blockquote>用 $easy-geo 将这篇文章发布到 CSDN 和掘金，先检查账号与必填项。</blockquote>
+            <blockquote>
+              用 $easy-geo 查看 B 站和小红书的投稿选项，按这份说明分别写稿，只做预览。
+            </blockquote>
             <h3>本地 REST API</h3>
             <div className="endpoint">
               <code>{base}</code>
@@ -760,8 +824,9 @@ function App() {
               </button>
             </div>
             <p>
-              使用用户目录下 .easy-geo/api-token 中的 Bearer 令牌。用 GET /platforms 查询账号，POST
-              /check 校验，POST /jobs 提交。请求字段和示例见项目 README。
+              使用用户目录下 .easy-geo/api-token 中的 Bearer 令牌。用 GET /options 查询可填项，POST
+              /ai/generate 调用本机模型，POST /check 预览各平台稿件，POST /jobs
+              提交。请求字段和示例见项目 README。
             </p>
           </section>
         </div>

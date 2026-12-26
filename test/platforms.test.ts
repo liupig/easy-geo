@@ -59,7 +59,7 @@ const fixtures: [Platform, Kind, string][] = [
     file +
       title +
       `<div class="cover-main"><div class="cover-empty">添加封面</div></div>
-       <div class="cover-recommend-list"><button class="img-item-cover" onclick="document.querySelector('.cover-empty').className='cover-img'">视频帧</button></div>
+       <div class="cover-recommend-list"><button class="img-item-cover">第一帧</button><button class="img-item-cover" onclick="document.querySelector('.cover-empty').className='cover-img'">第二帧</button></div>
        <div class="bcc-select"><input readonly placeholder="请选择符合您视频内容的创作声明" onclick="this.nextElementSibling.hidden=false">
        <div class="bcc-select-option-list" hidden><button class="bcc-option" onclick="this.parentNode.previousElementSibling.value=this.innerText;this.parentNode.hidden=true">含AI生成内容</button></div></div>
        <div class="select-controller"><p class="select-item-cont" onclick="document.querySelector('.drop-list-v2-item').hidden=false">vlog</p></div>
@@ -99,7 +99,7 @@ const fixtures: [Platform, Kind, string][] = [
     'article',
     '<div class="article-bar__title">' +
       title +
-      '</div><div class="editor__inner" contenteditable="true"></div><button onclick="this.nextElementSibling.hidden=false">发布文章</button><div class="modal" hidden><span>原创</span><span>文章标签</span><input placeholder="文章标签"><div class="tag-list"><span>测试</span></div>' +
+      '</div><div class="editor__inner" contenteditable="true"></div><button onclick="this.nextElementSibling.hidden=false">发布文章</button><div class="modal" hidden><span>原创</span><span>文章标签</span><textarea placeholder="文章摘要">默认摘要</textarea><input placeholder="文章标签"><div class="tag-list"><span>测试</span></div>' +
       btn('确认发布') +
       '</div>',
   ],
@@ -107,7 +107,7 @@ const fixtures: [Platform, Kind, string][] = [
     'juejin',
     'article',
     title +
-      '<div class="cm-content" contenteditable="true"></div><button>发布</button><span>前端</span><input placeholder="文章标签"><div class="tag-list"><span>测试</span></div>' +
+      '<div class="cm-content" contenteditable="true"></div><button>发布</button><span>前端</span><textarea placeholder="请输入摘要"></textarea><input placeholder="文章标签"><div class="tag-list"><span>测试</span></div>' +
       btn('确定并发布'),
   ],
   ['cnblogs', 'article', title + '<textarea formcontrolname="body"></textarea>' + btn('发布随笔')],
@@ -129,6 +129,8 @@ for (const [id, kind, html] of fixtures) {
       original: true,
       biliDeclaration: '含AI生成内容',
       biliCategory: '音乐',
+      biliCover: 2,
+      summary: '专门为该站生成的摘要',
     }
     let marks = 0
     await publishPage(
@@ -141,6 +143,8 @@ for (const [id, kind, html] of fixtures) {
       },
     )
     assert.equal(marks, 1)
+    if (id === 'csdn' || id === 'juejin')
+      assert.equal(await p.locator('textarea[placeholder*=摘要]').inputValue(), d.summary)
     if (id === 'bilibili' && kind === 'video') {
       assert.equal(await p.locator('.bcc-select input').inputValue(), '含AI生成内容')
       assert.equal(await p.locator('.select-item-cont').innerText(), '音乐')
