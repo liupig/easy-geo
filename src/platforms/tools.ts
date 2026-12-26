@@ -10,6 +10,7 @@ export type Adapter = {
   loginButton?: RegExp
   prepare: (p: Page, d: Draft, files: string[], beforePublish: () => void) => Promise<Locator>
   success?: RegExp
+  clickSubmit?: (p: Page, target: Locator, trial: boolean) => Promise<void>
   afterClick?: (p: Page) => Promise<void>
 }
 
@@ -132,7 +133,11 @@ export async function uploaded(p: Editor, ok: RegExp, timeout = 1200000) {
   while (Date.now() < until) {
     if (await exact(p, /^(视频)?(上传失败|转码失败|处理失败|格式不支持|重新上传失败).*$/).isVisible())
       throw new StepError('平台拒绝了素材，请检查大小和格式')
-    if (await exact(p, ok).isVisible()) return
+    if (
+      (await exact(p, ok).isVisible()) &&
+      !(await exact(p, /^(上传中[.。…]*|取消上传|文件解析中.*)$/).isVisible())
+    )
+      return
     if ('isDetached' in p && p.isDetached()) throw new StepError('上传页面已关闭')
     await sleep(750)
   }

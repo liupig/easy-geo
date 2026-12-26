@@ -1,6 +1,45 @@
 export const kinds = { video: '视频', photo: '图文', article: '文章', post: '动态' } as const
 export type Kind = keyof typeof kinds
 export const categories = ['后端', '前端', 'Android', 'iOS', '人工智能', '开发工具', '代码人生', '阅读']
+export const biliDeclarations = [
+  '内容无需标注',
+  '含AI生成内容',
+  '含虚构演绎内容',
+  '内容含营销信息',
+  '个人观点，仅供参考',
+] as const
+export const biliCategories = [
+  '影视',
+  '娱乐',
+  '音乐',
+  '舞蹈',
+  '动画',
+  '绘画',
+  '鬼畜',
+  '游戏',
+  '资讯',
+  '知识',
+  '人工智能',
+  '科技数码',
+  '汽车',
+  '时尚美妆',
+  '家装房产',
+  '户外潮流',
+  '健身',
+  '体育运动',
+  '手工',
+  '美食',
+  '小剧场',
+  '旅游出行',
+  '三农',
+  '动物',
+  '亲子',
+  '健康',
+  '情感',
+  'vlog',
+  '生活兴趣',
+  '生活经验',
+] as const
 export const catalog = [
   { id: 'douyin', name: '抖音', kinds: ['video'], icon: 'douyin.ico' },
   { id: 'xiaohongshu', name: '小红书', kinds: ['video', 'photo'], icon: 'xiaohongshu.ico' },
@@ -32,6 +71,8 @@ export type Draft = {
   platforms: Platform[]
   original: boolean
   category: string
+  biliDeclaration?: string
+  biliCategory?: string
 }
 export const status = {
   queued: '排队中',
@@ -81,8 +122,13 @@ export function issues(d: Draft, accounts: Account[], media: Media[]) {
     if (!accounts.some((a) => a.id === id && a.state === 'connected')) errors.push('请先登录' + name)
     const titleLimit = id === 'xiaohongshu' ? 20 : id === 'douyin' ? 30 : id === 'bilibili' ? 80 : 100
     if (Array.from(d.title).length > titleLimit) errors.push(name + ' 标题最多 ' + titleLimit + ' 字')
+    if (id === 'bilibili' && d.kind === 'video') {
+      if (!biliDeclarations.some((x) => x === d.biliDeclaration)) errors.push('请选择 B 站创作声明')
+      if (d.biliCategory && !biliCategories.some((x) => x === d.biliCategory))
+        errors.push('B 站分区无效')
+    }
     if ((id === 'bilibili' && d.kind === 'video') || id === 'csdn') {
-      if (!d.original) errors.push(name + ' 投稿请确认原创声明')
+      if (id === 'csdn' && !d.original) errors.push(name + ' 投稿请确认原创声明')
       if (!d.tags.length) errors.push(name + ' 至少需要一个标签')
     }
     if (id === 'juejin' && (!categories.includes(d.category) || !d.tags.length))

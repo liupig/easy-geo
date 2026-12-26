@@ -2,7 +2,7 @@
 
 Windows 本机多平台内容发布工作台。网页、AI Skill 和 REST API 共用一个 SQLite 任务队列。选好多个目标后只提交一次，后台分别上传、填写、点击发布、等待回执。每个平台可连接一个账号。
 
-**验证范围**　当前版本验证了 10 个站点的未登录入口、模拟编辑页、账号隔离和本地队列。尚未用真实账号逐站完成发布验收。适配器依赖创作页，页面调整、创作权限、额外审核、验证码、账号限制或必填信息都可能阻止发布。请按平台规则使用。系统不会跳过验证，也不会把草稿保存或单纯点击按钮计为平台接收。
+**验证范围**　当前版本验证了 10 个站点的未登录入口、模拟编辑页、账号隔离和本地队列。已用真实账号在抖音、小红书、B 站、快手的创作网页完成 720P 视频上传测试，未点击最终发布，尚未验收实际投稿和审核结果。适配器依赖创作页，页面调整、创作权限、额外审核、验证码、账号限制或必填信息都可能阻止发布。请按平台规则使用。系统不会跳过验证，也不会把草稿保存或单纯点击按钮计为平台接收。
 
 ## 开始使用
 
@@ -20,7 +20,7 @@ npm start
 
 ### 已接入的适配器
 
-- 视频 `video` 支持抖音 `douyin`、小红书 `xiaohongshu`、哔哩哔哩 `bilibili`、快手 `kuaishou`。每次一个 MP4 或 MOV，本机上限 2 GB。B 站视频要求标签与本人原创确认。
+- 视频 `video` 支持抖音 `douyin`、小红书 `xiaohongshu`、哔哩哔哩 `bilibili`、快手 `kuaishou`。每次一个 MP4 或 MOV，本机上限 2 GB。B 站视频要求标签与创作声明，会自动选择首张推荐视频帧作为空白封面。可在工作台指定分区。
 - 图文 `photo` 支持小红书、微博 `weibo` 和 B 站动态。每次 1–9 张 JPG 或 PNG，本机每张上限 20 MB。
 - 文章 `article` 支持 CSDN `csdn`、稀土掘金 `juejin`、知乎 `zhihu`、今日头条 `toutiao`、博客园 `cnblogs`。CSDN 要求原创确认与标签。掘金要求分类和有效标签。
 - 动态 `post` 支持微博和 B 站，纯文本。带图时选择图文。
@@ -64,7 +64,7 @@ Invoke-RestMethod -Uri "$base/check" -Method Post -Headers $headers -ContentType
 - `POST /api/check` 仅做本地校验，返回 ok 和 errors。与发布使用相同的请求体。
 - `POST /api/jobs` **真实发布**。请求头必须有 `Idempotency-Key`，建议用 UUID。新任务返回 202 和任务对象，同一个键和内容返回已有任务，同一个键和不同内容返回 409。例子见 [动态请求](examples/post.json)。
 - `GET /api/jobs/:id` 查询任务，`GET /api/jobs?limit=20&offset=0` 分页。调用 `POST /api/jobs/:id/cancel` 只取消排队项。调用 `POST /api/jobs/:id/retry/:platform` 仅允许重试 failed 或 expired 的目标，会使用该平台当前账号。
-- 正文 JSON 包含 kind、platforms、title、body、tags、media、original、category。除了动态都要标题，除了视频都要正文。tags 为最多 5 个字符串，不带井号。original 默认为 false。掘金 category 可选后端、前端、Android、iOS、人工智能、开发工具、代码人生、阅读。示例中未涉及的可选字段可以省略。
+- 正文 JSON 包含 kind、platforms、title、body、tags、media、original、category。除了动态都要标题，除了视频都要正文。tags 为最多 5 个字符串，不带井号。original 为 CSDN 原创确认，默认为 false。B 站视频必填 biliDeclaration，可选“内容无需标注”“含AI生成内容”“含虚构演绎内容”“内容含营销信息”“个人观点，仅供参考”。暂不支持需要另填来源的转载稿。biliCategory 可填“音乐”等 B 站分区，留空使用平台推荐。掘金 category 可选后端、前端、Android、iOS、人工智能、开发工具、代码人生、阅读。示例中未涉及的可选字段可以省略。
 
 每个任务的 deliveries 独立流转。queued 为排队，preparing 为填写，submitting 为可能已发起提交，accepted 表示识别到平台成功提示或成功页，failed 表示提交前失败，expired 表示需重新登录，unknown 表示提交结果不明，canceled 表示排队期间取消。队列最多同时发布到 3 个不同平台，同一平台串行。服务重启后继续排队项，填写中断标为未提交，提交中断标为待核实。
 

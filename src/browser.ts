@@ -167,9 +167,11 @@ export async function publishPage(
   )
     throw new Expired('需要重新登录或验证')
   if (await successVisible(p, url)) throw new StepError('当前页面已有成功提示，无法区分本次回执，已停止')
-  await submit.click({ trial: true, timeout: 8000 })
+  const clickSubmit = (trial: boolean) =>
+    a.clickSubmit ? a.clickSubmit(p, submit, trial) : submit.click({ trial, timeout: 10000 })
+  await clickSubmit(true)
   const before = p.url()
   begin()
-  await submit.click({ timeout: 10000 })
+  await clickSubmit(false)
   await Promise.all([receipt(p, a, before), a.afterClick?.(p)])
 }

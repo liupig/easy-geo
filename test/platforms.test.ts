@@ -58,7 +58,13 @@ const fixtures: [Platform, Kind, string][] = [
     'video',
     file +
       title +
-      '<span>自制</span><input placeholder="输入标签"><div class="ql-editor" contenteditable="true"></div>' +
+      `<div class="cover-main"><div class="cover-empty">添加封面</div></div>
+       <div class="cover-recommend-list"><button class="img-item-cover" onclick="document.querySelector('.cover-empty').className='cover-img'">视频帧</button></div>
+       <div class="bcc-select"><input readonly placeholder="请选择符合您视频内容的创作声明" onclick="this.nextElementSibling.hidden=false">
+       <div class="bcc-select-option-list" hidden><button class="bcc-option" onclick="this.parentNode.previousElementSibling.value=this.innerText;this.parentNode.hidden=true">含AI生成内容</button></div></div>
+       <div class="select-controller"><p class="select-item-cont" onclick="document.querySelector('.drop-list-v2-item').hidden=false">vlog</p></div>
+       <button class="drop-list-v2-item" title="音乐" hidden onclick="document.querySelector('.select-item-cont').innerText=this.innerText">音乐</button>
+       <input placeholder="输入标签"><div class="ql-editor" contenteditable="true"></div>` +
       btn('立即投稿'),
   ],
   [
@@ -121,6 +127,8 @@ for (const [id, kind, html] of fixtures) {
       tags: ['测试'],
       category: '前端',
       original: true,
+      biliDeclaration: '含AI生成内容',
+      biliCategory: '音乐',
     }
     let marks = 0
     await publishPage(
@@ -133,6 +141,11 @@ for (const [id, kind, html] of fixtures) {
       },
     )
     assert.equal(marks, 1)
+    if (id === 'bilibili' && kind === 'video') {
+      assert.equal(await p.locator('.bcc-select input').inputValue(), '含AI生成内容')
+      assert.equal(await p.locator('.select-item-cont').innerText(), '音乐')
+      assert.equal(await p.locator('.cover-img').count(), 1)
+    }
     assert.equal(await p.locator('output').innerText(), '发布成功')
     const text = await p
       .locator('[contenteditable],textarea')

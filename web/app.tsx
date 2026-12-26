@@ -35,6 +35,8 @@ import {
   blank,
   catalog,
   categories,
+  biliDeclarations,
+  biliCategories,
   issues,
   kinds,
   site,
@@ -538,7 +540,35 @@ function App() {
                     </select>
                   </label>
                 )}
-                {((video && selected.includes('bilibili')) || selected.includes('csdn')) && (
+                {video && selected.includes('bilibili') && (
+                  <>
+                    <label>
+                      B 站创作声明<b>*</b>
+                      <select
+                        value={d.biliDeclaration ?? ''}
+                        onChange={(e) => update({ biliDeclaration: e.target.value })}
+                      >
+                        <option value="">请按视频实际情况选择</option>
+                        {biliDeclarations.map((x) => (
+                          <option key={x}>{x}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      B 站分区
+                      <select
+                        value={d.biliCategory ?? ''}
+                        onChange={(e) => update({ biliCategory: e.target.value })}
+                      >
+                        <option value="">使用平台推荐分区</option>
+                        {biliCategories.map((x) => (
+                          <option key={x}>{x}</option>
+                        ))}
+                      </select>
+                    </label>
+                  </>
+                )}
+                {selected.includes('csdn') && (
                   <label className="rights">
                     <input
                       type="checkbox"

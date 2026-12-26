@@ -31,6 +31,8 @@ const schema = z.strictObject({
   platforms: z.array(platform).max(catalog.length).default([]),
   original: z.boolean().default(false),
   category: z.string().max(32).default(''),
+  biliDeclaration: z.string().max(32).optional(),
+  biliCategory: z.string().max(32).optional(),
 })
 function draft(body: unknown): Draft {
   const d = schema.parse(body)

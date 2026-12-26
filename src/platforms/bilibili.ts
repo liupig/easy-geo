@@ -13,7 +13,36 @@ import {
   type Adapter,
   type Editor,
 } from './tools.ts'
-import { postText } from '../shared.ts'
+import { postText, biliCategories, biliDeclarations } from '../shared.ts'
+
+export async function chooseBiliCategory(frame: Editor, category: string) {
+  if (!biliCategories.some((x) => x === category)) throw new StepError('B 站分区无效')
+  const current = visible(frame, '.select-controller .select-item-cont')
+  if ((await (await wait(current, 'B 站分区')).innerText()).trim() === category) return
+  await click(current, 'B 站分区')
+  await click(visible(frame, '.drop-list-v2-item[title="' + category + '"]'), '分区「' + category + '」')
+  await wait(
+    frame.locator('.select-controller .select-item-cont').filter({ hasText: category }).first(),
+    '已选分区',
+  )
+}
+
+async function declareVideo(frame: Editor, choice: string | undefined) {
+  if (!biliDeclarations.some((x) => x === choice) || !choice)
+    throw new StepError('请在工作台选择 B 站创作声明')
+  const field = visible(frame, 'input[placeholder*="创作声明"]')
+  await click(field, 'B 站创作声明')
+  const option = frame
+    .locator('.bcc-select-option-list .bcc-option')
+    .filter({ hasText: choice, visible: true })
+  await click(option, '创作声明「' + choice + '」')
+  await option.waitFor({ state: 'hidden', timeout: 5000 })
+  const shown = await field.evaluate(
+    (e) => (e as HTMLInputElement).value + ' ' + (e.closest('.bcc-select')?.textContent ?? ''),
+  )
+  if (!shown.includes(choice) && !(await exact(frame, choice).isVisible()))
+    throw new StepError('B 站创作声明未成功选择')
+}
 const dynamic =
   '.bili-rich-textarea__inner[contenteditable=true],.dyn-editor__content[contenteditable=true],.bili-dyn-publishing [contenteditable=true]'
 export const bilibili: Adapter = {
@@ -55,8 +84,13 @@ export const bilibili: Adapter = {
       'input[placeholder*="标题"],.video-title input, .video-info-title input, .title-container input',
       d.title,
     )
-    if (d.original && (await exact(frame, '自制').isVisible()))
-      await click(exact(frame, '自制'), '自制选项')
+    if (await visible(frame, '.cover-main .cover-empty').isVisible()) {
+      const cover = visible(frame, '.cover-recommend-list .img-item-cover')
+      await click(cover, '首张系统推荐视频帧', 90000)
+      await wait(visible(frame, '.cover-main .cover-img'), '已设置的 B 站封面', 30000)
+    }
+    await declareVideo(frame, d.biliDeclaration)
+    if (d.biliCategory) await chooseBiliCategory(frame, d.biliCategory)
     const tag = await wait(
       visible(frame, 'input[placeholder*="标签"],input[placeholder*="回车"],.tag-input-wrp input'),
       '视频标签',
