@@ -1,0 +1,6 @@
+{
+  "kind": "post",
+  "platforms": ["weibo", "bilibili"],
+  "body": "今天完成了第一篇开发日志。",
+  "tags": ["开发日志"]
+}

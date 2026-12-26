@@ -1,0 +1,34 @@
+{
+  "name": "easy-geo",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.15.0"
+  },
+  "scripts": {
+    "build": "tsc --noEmit && node build.mjs",
+    "start": "node build.mjs && tsx src/main.ts",
+    "test": "node build.mjs && tsx --test test/*.test.ts",
+    "geo": "node skills/easy-geo/scripts/geo.mjs",
+    "probe": "tsx scripts/probe.ts"
+  },
+  "dependencies": {
+    "@fastify/multipart": "^9.4.0",
+    "esbuild": "^0.28.2",
+    "fastify": "^5.12.10",
+    "lucide-react": "^0.577.0",
+    "playwright-core": "^1.66.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tsx": "^4.23.16",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9.3"
+  }
+}

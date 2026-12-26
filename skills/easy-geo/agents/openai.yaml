@@ -1,0 +1,4 @@
+interface:
+  display_name: "Easy GEO"
+  short_description: "通过本机工作台检查账号、上传素材并将同一份内容发布到多个国内平台"
+  default_prompt: "使用 $easy-geo 检查本机账号并按我指定的平台发布内容。"
