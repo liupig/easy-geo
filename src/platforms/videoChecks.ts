@@ -62,11 +62,14 @@ function safeId(value: unknown) {
   if (/^[1-9]\d{0,30}$/.test(String(value))) return String(value)
 }
 export function videoResult(id: string, pathname: string, body: any) {
-  const bili = id === 'bilibili'
+  const dynamic = id === 'bilibiliDynamic'
+  const bili = id === 'bilibili' || dynamic
   if (
-    bili
-      ? !/^\/x\/(?:vu|vupre|video)\/web\/add(?:\/v\d+)?\/?$/.test(pathname)
-      : id !== 'douyin' || !/^\/web\/api\/media\/aweme\/create(?:_v\d+)?\/?$/.test(pathname)
+    dynamic
+      ? pathname !== '/x/dynamic/feed/create/dyn'
+      : bili
+        ? !/^\/x\/(?:vu|vupre|video)\/web\/add(?:\/v\d+)?\/?$/.test(pathname)
+        : id !== 'douyin' || !/^\/web\/api\/media\/aweme\/create(?:_v\d+)?\/?$/.test(pathname)
   )
     return
   const code = bili ? body?.code : body?.status_code
@@ -80,6 +83,11 @@ export function videoResult(id: string, pathname: string, body: any) {
       .slice(0, 110)
     return { error: '投稿接口返回 ' + code + '「' + msg + '」，请核实作品记录' }
   }
+  if (dynamic) {
+    const workId = safeId(body?.data?.dyn_id_str ?? body?.data?.dyn_id)
+    if (workId) return { ok: true, link: { workId, url: 'https://t.bilibili.com/' + workId } }
+    return
+  }
   const workId = bili
     ? /^BV[\da-zA-Z]{10}$/.test(body?.data?.bvid ?? '')
       ? String(body.data.bvid)
@@ -87,9 +95,9 @@ export function videoResult(id: string, pathname: string, body: any) {
     : safeId(body?.aweme?.aweme_id ?? body?.item_id ?? body?.data?.item_id ?? body?.aweme_id)
   if (workId) return { ok: true, link: fromWork(bili ? 'bilibili' : 'douyin', workId) }
 }
-export async function observeVideo(
+export async function observePublish(
   page: Page,
-  id: string,
+  id: 'bilibili' | 'douyin' | 'bilibiliDynamic',
   submit: () => Promise<void>,
   ui: (watch: Readonly<ReceiptWatch>) => Promise<void>,
   proof?: (link: WorkLink) => void,
@@ -106,15 +114,27 @@ export async function observeVideo(
       const u = new URL(r.url())
       if (
         r.request().method() !== 'POST' ||
-        u.origin !== (id === 'bilibili' ? 'https://member.bilibili.com' : 'https://creator.douyin.com')
+        u.origin !==
+          (id === 'bilibiliDynamic'
+            ? 'https://api.bilibili.com'
+            : id === 'bilibili'
+              ? 'https://member.bilibili.com'
+              : 'https://creator.douyin.com')
       )
         return
-      if (!/\/web\/add|\/aweme\/create/.test(u.pathname)) return
+      if (
+        id === 'bilibiliDynamic'
+          ? u.pathname !== '/x/dynamic/feed/create/dyn'
+          : !/\/web\/add|\/aweme\/create/.test(u.pathname)
+      )
+        return
       const raw = await r.text()
       const result = videoResult(
         id,
         u.pathname,
-        JSON.parse(raw.replace(/("(?:aid|aweme_id|item_id)"\s*:\s*)(\d{16,})(?=\s*[,}])/g, '$1"$2"')),
+        JSON.parse(
+          raw.replace(/("(?:dyn_id|aid|aweme_id|item_id)"\s*:\s*)(\d{16,})(?=\s*[,}])/g, '$1"$2"'),
+        ),
       )
       if (watch.finished) return
       if (result?.verificationRequested) watch.verificationRequested = true

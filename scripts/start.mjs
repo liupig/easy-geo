@@ -23,7 +23,15 @@ function show() {
   launcher.unref()
 }
 if (await online()) {
-  show()
+  // An older running service serves the same title, but has no MCP integration route.
+  const check = await fetch(url + '/api/integration', {
+    redirect: 'error',
+    signal: AbortSignal.timeout(3000),
+  })
+  if (check.status === 404) {
+    console.error('旧版 Easy GEO 仍在运行。请等投稿结束后关闭旧版服务窗口，再启动本版本。')
+    process.exitCode = 1
+  } else show()
 } else {
   if (!process.argv.includes('--prebuilt')) await import('../build.mjs')
   const child = spawn(process.execPath, ['--import', 'tsx', 'src/main.ts'], {

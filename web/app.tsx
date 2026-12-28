@@ -1248,6 +1248,15 @@ function App() {
                             onChange={(e) => update({ [key]: e.target.checked })}
                           />
                           {label}
+                          {key === 'biliDynamicRules' && (
+                            <a
+                              href="https://t.bilibili.com/h5/dynamic/specification"
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              查看规范
+                            </a>
+                          )}
                         </label>
                       )
                     if (f.type !== 'choice') return null

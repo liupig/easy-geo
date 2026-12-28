@@ -19,6 +19,7 @@ description: 通过 Easy GEO 本机服务上传已有视频、图片或 Markdown
 ```
 
 - 共用字段放顶层。仅需覆盖某站时用 variants[平台ID]。owner 为 ai 的字段是可按平台传入的文案，setting 为可选设置。owner 为 user 的声明放顶层，保留用户明确的 false，不推断版权、授权或 AI 使用情况。未提供时核对 options 的默认值。
+- 哔哩哔哩的图文和文字动态可能弹出[动态使用规范](https://t.bilibili.com/h5/dynamic/specification)。只有用户明确同意规范并允许确认发送这条动态时，才能在顶层传 `biliDynamicRules: true`。仅授权投稿不代表已同意规范。结果不明先按原动态链接核实，不能补发。
 - `check "请求.json"` 返回最终预览 previews、提交方式 modes、校验错误 errors 和重复记录 duplicates。公众号仅存平台草稿。使用 Buffer 的海外目标会将素材和文案交给第三方。仅要求预检时到此停止。用户指定保存到工作台时才执行 `save "请求.json"`，会替换本机同类型草稿。
 
 ## 提交与回执

@@ -76,16 +76,22 @@ export function Writer({ initial, platform, accounts, media, close, apply }: Pro
       const overrides = { ...d.variants?.[id], [key]: next }
       setDraft({ ...d, variants: { ...d.variants, [id]: overrides } })
     }
-    if (key === 'original')
+    if (key === 'original' || key === 'biliDynamicRules')
       return (
         <label className="rights writer-wide" key={key}>
           <input
             type="checkbox"
-            checked={draft.original}
-            onChange={(e) => setDraft({ ...d, original: e.target.checked })}
+            checked={!!draft[key]}
+            onChange={(e) => setDraft({ ...d, [key]: e.target.checked })}
           />
           {f.formLabel ?? f.label}{' '}
-          <span className="writer-confirm">{draft.original ? '已选原创' : '未选，不提交'}</span>
+          {key === 'original' ? (
+            <span className="writer-confirm">{draft.original ? '已选原创' : '未选，不提交'}</span>
+          ) : (
+            <a href="https://t.bilibili.com/h5/dynamic/specification" target="_blank" rel="noreferrer">
+              查看规范
+            </a>
+          )}
         </label>
       )
     return (

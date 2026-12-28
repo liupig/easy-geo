@@ -1,5 +1,6 @@
-import type { Page } from 'playwright-core'
-import { type PlatformModule, declarationDefaults, postText } from './definition.ts'
+import type { Locator, Page } from 'playwright-core'
+import type { Draft } from '../catalog.ts'
+import { type Format, type PlatformModule, declarationDefaults, postText } from './definition.ts'
 import {
   button,
   click,
@@ -13,6 +14,7 @@ import {
   write,
   StepError,
   type Editor,
+  type ReceiptWatch,
 } from './tools.ts'
 import { addBiliTags } from './videoChecks.ts'
 
@@ -127,6 +129,104 @@ export const biliCategories = [
   '生活兴趣',
   '生活经验',
 ] as const
+// Bilibili serializes the top-level text nodes only. InsertText with embedded
+// newlines creates nested DIVs which look correct but never reach the post.
+export async function writeBiliDynamic(editor: Locator, value: string) {
+  const lines = value.replace(/\r\n?/g, '\n').split('\n')
+  await editor.click()
+  for (const [index, line] of lines.entries()) {
+    if (index) await editor.press('Enter')
+    if (line) await editor.page().keyboard.insertText(line)
+  }
+  const text = await editor.evaluate((el) =>
+    el.closest('.bili-dyn-publishing') && el.matches('.bili-rich-textarea__inner')
+      ? Array.from(el.childNodes)
+          .filter((node) => node.nodeType === Node.TEXT_NODE)
+          .map((node) => node.textContent)
+          .join('')
+      : (el as HTMLElement).innerText,
+  )
+  const clean = (s: string) =>
+    s
+      .replace(/[\u200b\ufeff]/g, '')
+      .replace(/\u00a0/g, ' ')
+      .trim()
+  if (clean(text) !== clean(lines.join('\n')))
+    throw new StepError('B 站动态正文或换行未完整写入，已停止提交')
+}
+
+const dynamicFormat: Format = {
+  style: '简洁的社区动态，用一个场景或细节与读者交流。',
+  extra: [
+    {
+      key: 'biliDynamicRules',
+      type: 'boolean',
+      owner: 'user',
+      label: '同意《哔哩哔哩动态使用规范》，允许本次确认并发送',
+      hint: '仅在本人明确同意后传 true。规范原文 https://t.bilibili.com/h5/dynamic/specification',
+    },
+  ],
+}
+
+export async function confirmBiliDynamic(p: Page, consent?: boolean, watch?: Readonly<ReceiptWatch>) {
+  const dialog = p.locator('.bili-dyn-specification-popup:visible')
+  if (
+    !(await dialog.waitFor({ timeout: 3500 }).then(
+      () => true,
+      () => false,
+    ))
+  )
+    return
+  if (watch?.finished) return
+  if (!consent) throw new StepError('B 站要求本人同意《哔哩哔哩动态使用规范》，未点击“确认并发送”')
+  const frame = dialog.locator('iframe')
+  const doc = await (await frame.elementHandle({ timeout: 5000 }))?.contentFrame()
+  const rules = 'https://t.bilibili.com/h5/dynamic/specification'
+  if (
+    !doc ||
+    !(await doc
+      .waitForFunction(
+        () => /^哔哩哔哩动态使用规范(?:\s|（|$)/.test(document.body?.innerText.trim() || ''),
+        undefined,
+        { timeout: 8000 },
+      )
+      .then(
+        () => true,
+        () => false,
+      )) ||
+    doc.url().split(/[?#]/)[0] !== rules ||
+    new URL(p.url()).origin !== 'https://t.bilibili.com'
+  )
+    throw new StepError('无法核对 B 站规范页，已停止确认')
+  const confirm = dialog
+    .locator('.bili-dyn-specification-popup__btn:visible')
+    .filter({ hasText: /^\s*确认并发送\s*$/ })
+  if ((await confirm.count()) !== 1) throw new StepError('无法确认 B 站动态发送按钮')
+  if (!watch?.finished) await click(confirm, 'B 站动态确认并发送')
+}
+
+export async function visibleBiliDynamic(p: Page, url: string, draft: Draft) {
+  if (!['photo', 'post'].includes(draft.kind) || !draft.body.trim()) return false
+  const expected = postText(draft)
+  const content = p.locator('.bili-dyn-item .bili-dyn-content:visible').first()
+  try {
+    await content.waitFor({ timeout: 10000 })
+    const images = content.locator('.bili-album img:visible')
+    if (draft.media.length) await images.nth(draft.media.length - 1).waitFor({ timeout: 7000 })
+    const clean = (s: string) => s.normalize('NFKC').replace(/[\s\u200b\ufeff]/g, '')
+    if (clean(await content.innerText()) !== clean(expected)) return false
+    const intact = await images.evaluateAll(
+      (nodes, count) =>
+        nodes.length === count &&
+        nodes.every((el) => el instanceof HTMLImageElement && el.complete && el.naturalWidth > 0),
+      draft.media.length,
+    )
+    return intact && p.url().split(/[?#]/)[0] === url
+  } catch {
+    return false
+  }
+}
+
 export const bilibili: PlatformModule = {
   name: '哔哩哔哩',
   icon: 'bilibili.ico',
@@ -181,8 +281,8 @@ export const bilibili: PlatformModule = {
         },
       ],
     },
-    photo: { style: '简洁的社区动态，用一个场景或细节与读者交流。' },
-    post: { style: '简洁的社区动态，用一个场景或细节与读者交流。' },
+    photo: dynamicFormat,
+    post: dynamicFormat,
   },
   url: uploadUrl,
   otherUrl: (k) => (k === 'video' ? uploadUrl : 'https://t.bilibili.com/'),
@@ -200,7 +300,7 @@ export const bilibili: PlatformModule = {
           .count())
       )
         throw new StepError('B 站动态已有文字或配图，已停止以免覆盖原稿')
-      await write(p, dynamic, postText(d))
+      await writeBiliDynamic(editor, postText(d))
       if (files.length) await attachDynamicImages(p, files)
       return button(p, /^(发布|发布动态)$/)
     }

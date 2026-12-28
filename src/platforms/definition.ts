@@ -28,7 +28,7 @@ export const declarationDefaults = {
   csdnDeclaration: '无声明',
 } as const
 export type Field = {
-  key: keyof Variant | keyof typeof declarationDefaults | NetworkField
+  key: keyof Variant | keyof typeof declarationDefaults | NetworkField | 'biliDynamicRules'
   label: string
   type: 'text' | 'longtext' | 'tags' | 'choice' | 'boolean' | 'number'
   owner: 'ai' | 'user' | 'setting'

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import sharp from 'sharp'
-import type { Browser } from 'playwright-core'
+import type { Browser, Page } from 'playwright-core'
 import { launch } from '../src/browser.ts'
 import { server } from '../src/server.ts'
 import { blank, issues, mediaIds, resolved, catalog, type Platform } from '../src/shared.ts'
@@ -458,12 +458,28 @@ test('remote URL required and misplaced images fail closed', async (t) => {
   await assert.rejects(writePositioned(el, '图前文字\n\n![图](media:' + a + ')', [png], 1500), /顺序/)
 })
 
+// The live editor handles Return itself and stores all lines in a direct text node.
+async function setupBiliEditor(p: Page) {
+  await p.locator('.bili-rich-textarea__inner').evaluate((el) => {
+    const editor = el as HTMLElement
+    editor.style.whiteSpace = 'pre-wrap'
+    editor.onkeydown = (event) => {
+      if (event.key !== 'Enter') return
+      event.preventDefault()
+      editor.textContent = (editor.textContent || '') + '\n\u200b'
+      getSelection()!.selectAllChildren(editor)
+      getSelection()!.collapseToEnd()
+    }
+  })
+}
+
 test('Bilibili waits for each background thumbnail to finish and keeps an existing draft', async (t) => {
   const p = await browser.newPage()
   t.after(() => p.close())
   await p.setContent(`<div class="bili-dyn-publishing">
     <div class="bili-rich-textarea__inner" contenteditable="true"></div>
     <button class="bili-dyn-publishing__tools__item pic">图片</button><button>发布</button></div>`)
+  await setupBiliEditor(p)
   await p.locator('.pic').evaluate((button) => {
     button.addEventListener('click', () => {
       const input = document.createElement('input')
@@ -491,6 +507,10 @@ test('Bilibili waits for each background thumbnail to finish and keeps an existi
   const d = { ...blank('photo'), title: '动效手记', body: '两张定格' }
   const target = await adapter.prepare(p, d, [png, other], () => {})
   assert.equal(await target.innerText(), '发布')
+  assert.equal(
+    (await p.locator('.bili-rich-textarea__inner').textContent())?.replace(/\u200b/g, ''),
+    '动效手记\n两张定格',
+  )
   assert.equal(await p.locator('.bili-pics-uploader__item.success').count(), 2)
   await assert.rejects(
     adapter.prepare(p, d, [png], () => {}),
@@ -527,6 +547,7 @@ for (const id of ['weibo', 'bilibili', 'xiaohongshu'] as const) {
             : r.abort(),
       )
       await p.goto(adapter.url)
+      if (id === 'bilibili') await setupBiliEditor(p)
       await p.locator('input[type=file]').evaluate((el) =>
         el.addEventListener('change', () => {
           for (const f of Array.from((el as HTMLInputElement).files!)) {

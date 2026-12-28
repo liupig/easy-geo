@@ -71,6 +71,7 @@ export type Draft = Partial<Record<NetworkField, string>> & {
   csdnDeclaration?: string
   category: string
   biliDeclaration?: string
+  biliDynamicRules?: boolean
   biliCategory?: string
 }
 export const status = {

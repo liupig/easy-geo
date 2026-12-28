@@ -52,6 +52,7 @@ const schema = z.strictObject({
   csdnDeclaration: z.string().trim().max(64).optional(),
   category: z.string().max(32).default(''),
   biliDeclaration: z.string().max(32).optional(),
+  biliDynamicRules: z.boolean().optional(),
   biliCategory: z.string().max(32).optional(),
   brief: z.string().max(5000).optional(),
   variants: z.partialRecord(platform, overrides).optional(),

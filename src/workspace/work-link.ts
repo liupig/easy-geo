@@ -37,6 +37,11 @@ export function articleLink(p: Platform, input: string): WorkLink | undefined {
   if (workId) return { workId, url: u.origin + path }
 }
 export function checkLink(p: Platform, id: string | null, url?: string | null) {
+  if (p === 'bilibili' && url?.startsWith('https://t.bilibili.com/')) {
+    const workId = /^https:\/\/t\.bilibili\.com\/([1-9]\d{0,30})\/?$/.exec(url)?.[1]
+    if (!workId || (id && id !== workId)) return
+    return { workId, url: 'https://t.bilibili.com/' + workId }
+  }
   const parsed = url ? articleLink(p, url) : undefined
   if (parsed) return id && parsed.workId !== id ? undefined : parsed
   if (!id) return

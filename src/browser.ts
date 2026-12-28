@@ -22,7 +22,8 @@ import { articleLink, checkLink } from './workspace/work-link.ts'
 import { articlePreview, inlineIds } from './workspace/format.ts'
 import type { WorkLink } from './workspace/contracts.ts'
 import { checkJuejinPublishing, juejinArticles } from './platforms/juejin.ts'
-import { observeVideo } from './platforms/videoChecks.ts'
+import { confirmBiliDynamic, visibleBiliDynamic } from './platforms/bilibili.ts'
+import { observePublish } from './platforms/videoChecks.ts'
 import { articleBaseline } from './platforms/articleEvidence.ts'
 import { channelsBaseline } from './platforms/channelsEvidence.ts'
 
@@ -153,6 +154,10 @@ export class BrowserDriver implements Driver {
     return this.run(true, async (b) => {
       const ctx = await b.newContext({ acceptDownloads: false })
       const page = await open(ctx, link.url!)
+      if (id === 'bilibili' && link.url!.startsWith('https://t.bilibili.com/')) {
+        if (expected && (await visibleBiliDynamic(page, link.url!, expected))) return link
+        return
+      }
       if (articleLink(id, link.url!)) {
         if (!expected) return
         const found = await articleReceipt(page, id, expected).catch(() => undefined)
@@ -389,13 +394,17 @@ export async function publishPage(
     await clickSubmit(true)
     const before = p.url()
     begin()
-    if (d.kind === 'video' && (id === 'bilibili' || id === 'douyin')) {
-      return observeVideo(
+    if (id === 'bilibili' || (id === 'douyin' && d.kind === 'video')) {
+      const dynamic = id === 'bilibili' && d.kind !== 'video'
+      return observePublish(
         p,
-        id,
+        dynamic ? 'bilibiliDynamic' : id,
         () => clickSubmit(false),
         async (watch) => {
-          await Promise.all([receipt(p, a, before, 100000, signal, notice, watch), a.afterClick?.(p)])
+          await Promise.all([
+            receipt(p, a, before, dynamic ? 40000 : 100000, signal, notice, watch),
+            dynamic ? confirmBiliDynamic(p, d.biliDynamicRules, watch) : a.afterClick?.(p),
+          ])
         },
         proof,
       )

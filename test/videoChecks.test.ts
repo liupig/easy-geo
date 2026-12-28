@@ -10,7 +10,7 @@ import {
   videoResult,
   addBiliTags,
   waitDouyinChecks,
-  observeVideo,
+  observePublish,
 } from '../src/platforms/videoChecks.ts'
 import { StepError } from '../src/platforms/tools.ts'
 
@@ -88,7 +88,7 @@ test('capture a fast platform rejection even if the editor never shows an alert'
   const emitter = p as typeof p & { listenerCount(type: string): number }
   const before = emitter.listenerCount('response')
   await assert.rejects(
-    observeVideo(
+    observePublish(
       p,
       'bilibili',
       async () => {
@@ -204,7 +204,7 @@ test(
     const states: string[] = []
     const stages = new EventEmitter()
     const verifying = once(stages, 'verifying')
-    const result = observeVideo(page, 'douyin', send, (watch) =>
+    const result = observePublish(page, 'douyin', send, (watch) =>
       receipt(
         page,
         douyin,

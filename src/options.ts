@@ -124,6 +124,7 @@ export function resolved(d: Draft, id: Platform): Draft {
     delete merged.biliCover
   }
   if (!keys.has('original')) merged.original = false
+  if (!keys.has('biliDynamicRules')) delete merged.biliDynamicRules
   if (!keys.has('csdnDeclaration')) delete merged.csdnDeclaration
   if (!keys.has('tags')) merged.tags = []
   if (!keys.has('title')) merged.title = ''
