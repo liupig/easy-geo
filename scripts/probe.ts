@@ -1,11 +1,15 @@
 import { launch } from '../src/browser.ts'
 import { adapters } from '../src/platforms/index.ts'
-import { ready, exact, loginURL, sleep } from '../src/platforms/tools.ts'
+import { ready, exact, gated, sleep } from '../src/platforms/tools.ts'
 
 // Only visit public entry points. Do not load existing sessions or enter account details.
 const browser = await launch()
 async function probe(id: keyof typeof adapters) {
   const a = adapters[id]
+  if (a.provider === 'buffer') {
+    console.log(id, '由 Buffer API 提供，跳过网页登录探测')
+    return
+  }
   const p = await browser.newPage({ locale: 'zh-CN', acceptDownloads: false })
   try {
     await p.goto(a.url, { waitUntil: 'domcontentloaded', timeout: 40000 })
@@ -17,9 +21,7 @@ async function probe(id: keyof typeof adapters) {
         clicked = true
         await sleep(1500)
       }
-      const gate =
-        loginURL(p.url()) ||
-        (await exact(p, /^(验证码登录|短信登录|扫码登录|立即登录|登录\/注册)$/).isVisible())
+      const gate = await gated(p, a)
       if (gate && (!a.loginButton || clicked) && !(await ready(p, a, a.url))) {
         console.log(id, '已识别登录入口', new URL(p.url()).hostname)
         return
@@ -35,7 +37,11 @@ async function probe(id: keyof typeof adapters) {
   }
 }
 try {
-  const ids = Object.keys(adapters) as Array<keyof typeof adapters>
+  const requested = process.argv.slice(2)
+  const ids = Object.keys(adapters).filter((id) => !requested.length || requested.includes(id)) as Array<
+    keyof typeof adapters
+  >
+  if (requested.some((id) => !Object.hasOwn(adapters, id))) throw new Error('未注册的平台')
   for (let i = 0; i < ids.length; i += 5) await Promise.all(ids.slice(i, i + 5).map(probe))
 } finally {
   await browser.close()

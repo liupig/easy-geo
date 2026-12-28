@@ -10,12 +10,22 @@ async function online() {
   }
 }
 function show() {
-  spawn('explorer.exe', [url], { windowsHide: true, stdio: 'ignore', detached: true }).unref()
+  const tool =
+    process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open'
+  console.log('Easy GEO · ' + url)
+  if (
+    process.env.EASY_GEO_NO_OPEN === '1' ||
+    (process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY)
+  )
+    return
+  const launcher = spawn(tool, [url], { windowsHide: true, stdio: 'ignore', detached: true })
+  launcher.on('error', () => console.warn('请在浏览器中打开 ' + url))
+  launcher.unref()
 }
 if (await online()) {
   show()
 } else {
-  await import('../build.mjs')
+  if (!process.argv.includes('--prebuilt')) await import('../build.mjs')
   const child = spawn(process.execPath, ['--import', 'tsx', 'src/main.ts'], {
     stdio: 'inherit',
     windowsHide: true,

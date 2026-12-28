@@ -1,0 +1,227 @@
+.requirements.card {
+  padding: 0;
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  min-height: 625px;
+  overflow: hidden;
+}
+.requirements aside {
+  border-right: 1px solid var(--line);
+  padding: 20px 14px;
+  background: #fafbfd;
+  min-width: 0;
+}
+.requirements aside label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 11px;
+  background: white;
+}
+.requirements aside input {
+  font-size: 13px;
+  flex: 1;
+}
+.requirements aside > small {
+  display: block;
+  margin: 15px 10px 6px;
+}
+.requirements aside nav {
+  display: grid;
+  max-height: calc(100dvh - 320px);
+  min-height: 370px;
+  overflow-y: auto;
+  gap: 3px;
+}
+.requirements aside nav button {
+  padding: 11px;
+  justify-content: flex-start;
+  border-radius: 8px;
+  font-weight: 550;
+  gap: 10px;
+  white-space: normal;
+  text-align: left;
+  font-size: 13px;
+}
+.requirements aside nav button:hover {
+  background: var(--soft);
+}
+.requirements aside nav button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--mint);
+}
+.requirements nav img {
+  width: 21px;
+  height: 21px;
+  object-fit: contain;
+}
+.requirements nav svg {
+  margin-left: auto;
+}
+.req-tabs,
+.req-types,
+.req-title,
+.req-title a,
+.req-source b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.req-tabs {
+  margin-top: 14px;
+  padding: 4px;
+  background: var(--paper);
+  border-radius: 9px;
+  gap: 4px;
+}
+.req-tabs button {
+  padding: 6px 10px;
+  flex: 1;
+  font-size: 13px;
+  border: 1px solid transparent;
+  color: var(--muted);
+  border-radius: 6px;
+}
+.req-tabs button[aria-pressed='true'] {
+  background: white;
+  color: var(--accent);
+  border-color: var(--line);
+  font-weight: 600;
+}
+.requirements-body {
+  padding: 30px clamp(20px, 3vw, 48px);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+.requirements-body .req-tabs {
+  align-self: flex-start;
+  margin: 0;
+}
+.req-title {
+  gap: 14px;
+}
+.req-title img {
+  width: 38px;
+  height: 38px;
+  object-fit: contain;
+}
+.req-title h2 {
+  font-size: 21px;
+}
+.req-title a {
+  margin-left: auto;
+  font-size: 13px;
+  text-decoration: none;
+}
+.req-types {
+  gap: 18px;
+  border-bottom: 1px solid var(--line);
+}
+.req-types button {
+  padding: 5px 3px 12px;
+  font-weight: 600;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+}
+.req-types button[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: currentColor;
+}
+.requirements dl {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  margin: 0;
+  line-height: 1.9;
+}
+.requirements dt,
+.requirements dd {
+  border-bottom: 1px solid #edf0f5;
+  margin: 0;
+  padding: 12px 0;
+}
+.requirements dt {
+  color: var(--muted);
+  font-weight: 550;
+}
+.requirements details {
+  font-size: 13px;
+  line-height: 2;
+}
+.requirements summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.req-source,
+.req-note {
+  border-radius: 10px;
+  background: #f1f8f7;
+  padding: 17px;
+  font-size: 13px;
+  line-height: 1.85;
+}
+.req-source b {
+  color: var(--accent);
+  margin-bottom: 5px;
+}
+.req-source.entry,
+.req-note {
+  background: #fff7e8;
+}
+.req-source.entry b {
+  color: var(--warn);
+}
+.requirements-body > .link {
+  align-self: start;
+  font-size: 14px;
+}
+.req-empty {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 12px;
+}
+@media (max-width: 850px) {
+  .requirements.card {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+  }
+  .requirements aside {
+    padding: 14px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .requirements aside nav {
+    display: flex;
+    overflow-x: auto;
+    min-height: 0;
+  }
+  .requirements aside nav button {
+    flex: none;
+  }
+  .requirements nav svg {
+    display: none;
+  }
+  .requirements-body {
+    padding: 20px 16px;
+    gap: 16px;
+  }
+  .requirements dl {
+    font-size: 13px;
+    grid-template-columns: 83px minmax(0, 1fr);
+  }
+  .req-types {
+    gap: 9px;
+    font-size: 13px;
+  }
+  .req-title a {
+    font-size: 12px;
+  }
+  .req-title h2 {
+    font-size: 17px;
+  }
+}

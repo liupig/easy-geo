@@ -1,0 +1,108 @@
+.ws-dialog:has(.direct) {
+  width: min(840px, 96vw);
+}
+.direct .direct-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+.direct .direct-grid button {
+  justify-content: flex-start;
+  padding: 9px 10px;
+  min-height: 42px;
+  text-align: left;
+  line-height: 1.25;
+}
+.direct .direct-grid img {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  flex: none;
+}
+.direct .direct-grid svg,
+.direct-ok svg {
+  color: var(--accent);
+  flex: none;
+}
+.direct .direct-ok > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.direct-login,
+.direct-ok,
+.direct-media {
+  padding: 14px;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  gap: 10px;
+}
+.direct-login .ws-row {
+  align-items: flex-end;
+}
+.direct-login-copy {
+  display: grid;
+  gap: 5px;
+  flex: 1 1 215px;
+}
+.direct-login .ws-cta {
+  min-width: 100px;
+}
+.direct .direct-preview-link {
+  align-self: flex-start;
+  display: inline-flex;
+  color: white;
+  text-decoration: none;
+  padding: 10px 16px;
+  background: var(--accent);
+  border-radius: 8px;
+}
+.direct-login .reason {
+  width: 100%;
+  color: var(--warn);
+}
+.direct-attachment span {
+  max-width: 72%;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.direct-attachment img {
+  height: 32px;
+  width: 40px;
+  object-fit: cover;
+  vertical-align: middle;
+}
+.direct .direct-attachment button {
+  padding: 5px;
+}
+.direct fieldset {
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  border: 0;
+}
+.direct .direct-history {
+  gap: 13px;
+}
+.direct .direct-history small {
+  white-space: normal;
+}
+@media (max-width: 640px) {
+  .direct .direct-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .direct .direct-grid button {
+    font-size: 12px;
+  }
+  .direct .ws-row > select {
+    max-width: 100%;
+  }
+  .direct .ws-between {
+    gap: 8px;
+  }
+  .direct-attachment span {
+    max-width: 100%;
+  }
+}

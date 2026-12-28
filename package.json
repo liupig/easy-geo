@@ -9,22 +9,30 @@
   "scripts": {
     "build": "tsc --noEmit && node build.mjs",
     "start": "node build.mjs && tsx src/main.ts",
-    "test": "node build.mjs && tsx --test test/*.test.ts",
+    "desktop": "node scripts/start.mjs",
+    "doctor": "node --import tsx scripts/doctor.ts",
+    "release:desktop": "node scripts/desktop-release.mjs",
+    "test": "node build.mjs && tsx --test --test-concurrency=4 test/*.test.ts",
+    "release:win": "node scripts/release.mjs",
     "geo": "node skills/easy-geo/scripts/geo.mjs",
     "probe": "tsx scripts/probe.ts"
   },
   "dependencies": {
     "@fastify/multipart": "^9.4.0",
+    "@js-temporal/polyfill": "^0.5.1",
     "esbuild": "^0.28.2",
     "fastify": "^5.12.10",
     "lucide-react": "^0.577.0",
+    "markdown-it": "^15.2.1",
     "playwright-core": "^1.66.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "sharp": "^0.35.6",
     "tsx": "^4.23.16",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/markdown-it": "^14.2.0",
     "@types/node": "^22.20.8",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

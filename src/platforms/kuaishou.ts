@@ -1,5 +1,6 @@
-import { button, upload, uploaded, write, type Adapter, confirmDialog, visible, click } from './tools.ts'
-import { postText, type Draft } from '../shared.ts'
+import { type PlatformModule, postText } from './definition.ts'
+import { button, upload, uploaded, write, confirmDialog, visible, click } from './tools.ts'
+import type { Draft } from '../catalog.ts'
 import type { Page } from 'playwright-core'
 
 export async function finishKuaishou(p: Page, d: Draft) {
@@ -17,7 +18,22 @@ export async function finishKuaishou(p: Page, d: Draft) {
   if ((await publish.count()) === 1) return publish
   return button(p, /^(发布|发布作品|立即发布)$/)
 }
-export const kuaishou: Adapter = {
+export const kuaishou: PlatformModule = {
+  name: '快手',
+  icon: 'kuaishou.ico',
+  group: 'video',
+  formats: {
+    video: {
+      style: '用一句口语作标题，邀请大家一起看。标题与描述会拼在一起，避免重复第一句。',
+      unmanaged: [
+        '作者声明',
+        '视频章节与 PK 封面',
+        '活动与关联热点',
+        '地点',
+        '下载、同城展示与发布时间',
+      ],
+    },
+  },
   url: 'https://cp.kuaishou.com/article/publish/video',
   ready:
     'input[type=file][accept*="video"],input[type=file][accept*="mp4"],.video-upload-wrapper input[type=file]',

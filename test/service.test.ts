@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { server } from '../src/server.ts'
-import { blank, type Job, type Platform } from '../src/shared.ts'
+import { active, blank, type Job, type Platform } from '../src/shared.ts'
 import type { Driver } from '../src/browser.ts'
 import { Expired, StepError } from '../src/platforms/tools.ts'
 import { seal } from '../src/session.ts'
@@ -165,19 +165,30 @@ test('idempotent fan-out, independent failures, avoid duplicate submissions afte
 })
 test('serialize same-account jobs, allow independent work, expiry stops next job, cancel queued targets', async (t) => {
   const called: Platform[] = []
+  // The account must expire after all three jobs enter the queue, even on a busy machine.
+  let expire!: () => void
+  const queued = new Promise<void>((resolve) => { expire = resolve })
   const { request, connect, settle, store } = harness(t, async (id, s, d, f, send) => {
     called.push(id)
     if (id === 'weibo') {
-      await delay(100)
+      await queued
       throw new Expired('expired')
     }
     send()
     return s
   })
   connect('weibo', 'bilibili')
-  const ids = []
-  for (let i = 0; i < 3; i++) ids.push((await request('jobs', 'POST', post, randomUUID())).json().id)
-  await request('jobs/' + ids[2] + '/cancel', 'POST')
+  const ids: string[] = []
+  try {
+    for (let i = 0; i < 3; i++) {
+      const res = await request('jobs', 'POST', { ...post, body: post.body + ' ' + i }, randomUUID())
+      assert.equal(res.statusCode, 202)
+      ids.push(res.json().id)
+    }
+    await request('jobs/' + ids[2] + '/cancel', 'POST')
+  } finally {
+    expire()
+  }
   await settle()
   assert.equal(called.filter((p) => p === 'weibo').length, 1)
   assert.equal(store.job(ids[0]).deliveries[1].state, 'accepted')
@@ -201,6 +212,51 @@ test('recover interrupted jobs without replaying a click', async (t) => {
     ['failed', 'unknown'],
   )
   assert.equal(store.pending().length, 0)
+})
+test('Douyin verification keeps the job active and cannot be retried after a missing receipt', async (t) => {
+  let calls = 0
+  const { store, queue, request, connect, settle } = harness(
+    t,
+    async (_, _s, _d, _files, commit, notice) => {
+      calls++
+      commit()
+      notice!('请用抖音 App 扫码验证', 'verifying')
+      const pending = store.history()[0].deliveries[0]
+      assert.equal(pending.state, 'verifying')
+      assert.ok(active(pending))
+      assert.equal(
+        (await request('jobs/' + store.history()[0].id + '/retry/douyin', 'POST')).statusCode,
+        409,
+      )
+      throw new StepError('等待本人扫码验证超时')
+    },
+  )
+  connect('douyin')
+  const job = store.create(randomUUID(), { ...blank('video'), platforms: ['douyin'] })
+  queue.pump()
+  await settle()
+  const result = store.job(job.id).deliveries[0]
+  assert.equal(result.state, 'unknown')
+  assert.match(result.message, /扫码验证超时/)
+  assert.equal((await request('jobs/' + job.id + '/retry/douyin', 'POST')).statusCode, 409)
+  assert.equal(store.account('douyin').state, 'connected')
+  assert.equal(calls, 1)
+})
+test('Douyin retains the verification context if the browser disconnects after the prompt', async (t) => {
+  const { store, queue, connect, settle } = harness(t, async (_, _s, _d, _files, commit, notice) => {
+    commit()
+    notice!('扫码', 'verifying')
+    notice!('等候回执', 'submitting')
+    throw new Error('private browser error')
+  })
+  connect('douyin')
+  const job = store.create(randomUUID(), { ...blank('video'), platforms: ['douyin'] })
+  queue.pump()
+  await settle()
+  const result = store.job(job.id).deliveries[0]
+  assert.equal(result.state, 'unknown')
+  assert.match(result.message, /扫码.*连接中断.*原账号/)
+  assert.doesNotMatch(result.message, /private browser error/)
 })
 test(
   'Windows DPAPI preserves Unicode session data',

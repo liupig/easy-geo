@@ -1,7 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { approve } from './workspace/Flow.tsx'
+import { Flow } from './workspace/Flow.tsx'
+import { useState } from 'react'
 import { Sparkles, LoaderCircle, X, RotateCcw, PencilLine, Check, AlertCircle } from 'lucide-react'
 import {
   issues,
+  caption,
+  lengthFor,
   kinds,
   resolved,
   site,
@@ -16,6 +20,7 @@ import './writer.css'
 
 type Props = {
   initial: Draft
+  platform?: Platform
   accounts: Account[]
   media: Media[]
   generate: (draft: Draft, target?: Platform) => Promise<{ draft: Draft; model: string }>
@@ -23,8 +28,7 @@ type Props = {
   apply: (draft: Draft) => void
 }
 
-export function setCategory(d: Draft, id: 'bilibili' | 'juejin', value: string) {
-  const key = id === 'bilibili' ? 'biliCategory' : 'category'
+export function setCategory(d: Draft, id: Platform, key: 'category' | 'biliCategory', value: string) {
   const variants = { ...d.variants }
   const overrides = { ...variants[id] }
   delete overrides[key]
@@ -33,28 +37,25 @@ export function setCategory(d: Draft, id: 'bilibili' | 'juejin', value: string) 
   return { ...d, [key]: value, variants }
 }
 
-export function Writer({ initial, accounts, media, generate, close, apply }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null)
+import { CopyChecks } from './workspace/CopyChecks.tsx'
+import { reviewCopy } from '../src/workspace/copy-check.ts'
+export function Writer({ initial, platform, accounts, media, generate, close, apply }: Props) {
   const [d, setDraft] = useState(initial)
-  const [id, select] = useState(initial.platforms[0])
+  const [id, select] = useState(platform ?? initial.platforms[0])
   const [tags, setTags] = useState<Partial<Record<Platform, string>>>({})
   const [busy, setBusy] = useState(false)
   const [model, setModel] = useState('')
   const [error, setError] = useState('')
-  const spec = specFor(id, d.kind)
+  const spec = specFor(id, d.kind, !!d.youtubeWeb)
   const draft = resolved(d, id)
+  const text = caption(spec, draft)
   const errors = issues(d, accounts, media)
-  useEffect(() => {
-    const el = dialog.current!
-    el.showModal()
-    return () => el.close()
-  }, [])
   async function write(target?: Platform) {
     setBusy(true)
     setError('')
     try {
       const result = await generate(d, target)
-      setDraft(result.draft)
+      setDraft({ ...result.draft, brief: d.brief })
       setModel(result.model)
       setTags(target ? { ...tags, [target]: undefined } : {})
     } catch (e) {
@@ -75,12 +76,12 @@ export function Writer({ initial, accounts, media, generate, close, apply }: Pro
     const str = Array.isArray(value) ? (tags[id] ?? value.join('，')) : String(value ?? '')
     const count = Array.isArray(value) ? value.length : Array.from(str).length
     const edit = (raw: string) => {
-      if (key === 'biliDeclaration') {
-        setDraft({ ...d, biliDeclaration: raw })
+      if (f.owner === 'user') {
+        setDraft({ ...d, [key]: raw })
         return
       }
       if (key === 'biliCategory' || key === 'category') {
-        setDraft(setCategory(d, key === 'category' ? 'juejin' : 'bilibili', raw))
+        setDraft(setCategory(d, id, key, raw))
         return
       }
       let next: string | number | string[] | undefined = raw
@@ -100,21 +101,29 @@ export function Writer({ initial, accounts, media, generate, close, apply }: Pro
         <label className="rights writer-wide" key={key}>
           <input
             type="checkbox"
-            checked={d.original}
+            checked={draft.original}
             onChange={(e) => setDraft({ ...d, original: e.target.checked })}
           />
-          我确认本文为本人原创 <span className="writer-confirm">需本人确认</span>
+          {f.formLabel ?? f.label}{' '}
+          <span className="writer-confirm">{draft.original ? '已选原创' : '未选，不提交'}</span>
         </label>
       )
     return (
-      <label key={key} className={f.choices && key !== 'biliDeclaration' ? '' : 'writer-wide'}>
+      <label key={key} className={f.choices && f.owner !== 'user' ? '' : 'writer-wide'}>
         <span className="writer-field">
           {f.label}
           {f.required && <b>*</b>}
           {f.owner === 'user' ? (
-            <span className="writer-confirm">需本人确认</span>
+            <span className="writer-confirm">
+              {f.defaultValue === undefined
+                ? '需本人确认'
+                : str === f.defaultValue
+                  ? '默认'
+                  : '本篇设置'}
+            </span>
           ) : f.max ? (
-            <small className={count > f.max ? 'writer-err' : ''}>
+            <small className={count > f.max || (!!f.min && count < f.min) ? 'writer-err' : ''}>
+              {f.min ? '至少 ' + f.min + ' 字 · ' : ''}
               {count} / {f.max}
               {f.type === 'tags' ? ' 个' : ' 字'}
             </small>
@@ -124,13 +133,15 @@ export function Writer({ initial, accounts, media, generate, close, apply }: Pro
         </span>
         {f.choices ? (
           <select aria-label={f.label} onChange={(e) => edit(e.target.value)} value={str}>
-            <option value="">
-              {key === 'biliCover'
-                ? '默认推荐帧'
-                : key === 'biliCategory'
-                  ? '使用平台推荐分区'
-                  : '请选择' + f.label}
-            </option>
+            {f.defaultValue === undefined && (
+              <option value="">
+                {key === 'biliCover'
+                  ? '默认推荐帧'
+                  : key === 'biliCategory'
+                    ? '使用平台推荐分区'
+                    : '请选择' + f.label}
+              </option>
+            )}
             {f.choices.map((c) => (
               <option key={c} value={c}>
                 {key === 'biliCover' ? '第 ' + c + ' 张' : c}
@@ -141,14 +152,14 @@ export function Writer({ initial, accounts, media, generate, close, apply }: Pro
           <textarea
             aria-label={f.label}
             rows={d.kind === 'article' && key === 'body' ? 10 : 3}
-            placeholder={'填写' + f.label + '或交给 AI'}
+            placeholder={'填写' + f.label}
             value={str}
             onChange={(e) => edit(e.target.value)}
           />
         ) : (
           <input
             aria-label={f.label}
-            placeholder={f.type === 'tags' ? '多个标签用逗号隔开' : '填写' + f.label + '或交给 AI'}
+            placeholder={f.type === 'tags' ? '多个标签用逗号隔开' : '填写' + f.label}
             value={str}
             onChange={(e) => edit(e.target.value)}
           />
@@ -157,12 +168,10 @@ export function Writer({ initial, accounts, media, generate, close, apply }: Pro
     )
   }
   return (
-    <dialog
-      className="writer"
-      aria-labelledby="writer-title"
-      ref={dialog}
-      onCancel={(e) => {
-        e.preventDefault()
+    <Flow
+      title="AI 分平台写稿"
+      writer
+      close={() => {
         if (!busy) close()
       }}
     >
@@ -186,10 +195,10 @@ export function Writer({ initial, accounts, media, generate, close, apply }: Pro
               value={d.brief ?? ''}
               maxLength={3500}
               onChange={(e) => setDraft({ ...d, brief: e.target.value })}
-              placeholder="写下作品信息、亮点、目标读者和语气。例如，介绍一支国风 MV，突出月下孤舟，保留作品名。"
+              placeholder="写作要求"
             />
           </label>
-          <small>本机模型会结合共用标题、正文和标签写稿。只读取文字，不分析附件。</small>
+          {model && <CopyChecks items={reviewCopy(resolved(initial, id), draft)} />}
           <button className="primary" disabled={busy} onClick={() => write()}>
             {busy ? (
               <>
@@ -204,7 +213,7 @@ export function Writer({ initial, accounts, media, generate, close, apply }: Pro
             )}
           </button>
           {busy ? (
-            <small role="status">首次载入模型可能需要几分钟</small>
+            <small role="status">正在加载模型…</small>
           ) : (
             model && (
               <small className="writer-model" role="status">
@@ -249,10 +258,35 @@ export function Writer({ initial, accounts, media, generate, close, apply }: Pro
               仅重写当前平台
             </button>
           </div>
-          <p className="writer-guidance">{spec.style}</p>
           <fieldset disabled={busy} key={id}>
             {spec.fields.map(field)}
           </fieldset>
+          {spec.provider === 'buffer' && (
+            <div className="relay-preview">
+              <div className="section-title">
+                <strong>
+                  最终文案 · 约 {lengthFor(spec, text)} / {spec.textLimit}
+                </strong>
+                <button
+                  className="link"
+                  disabled={!text}
+                  onClick={async (e) => {
+                    const button = e.currentTarget
+                    try {
+                      await navigator.clipboard.writeText(text)
+                      button.textContent = '已复制'
+                      window.setTimeout(() => (button.textContent = '复制文案'), 1500)
+                    } catch {
+                      setError('复制失败，请手动选择预览文字')
+                    }
+                  }}
+                >
+                  复制文案
+                </button>
+              </div>
+              <p>{text || '暂无文案'}</p>
+            </div>
+          )}
           {!!spec.unmanaged.length && (
             <div className="writer-manual">
               <strong>暂未自动填写</strong>
@@ -262,14 +296,26 @@ export function Writer({ initial, accounts, media, generate, close, apply }: Pro
         </div>
       </div>
       <div className="writer-bottom">
-        <small>应用后可继续编辑，不会自动发布。</small>
         <button className="secondary" disabled={busy} onClick={close}>
           取消
         </button>
-        <button className="primary" disabled={busy} onClick={() => apply(d)}>
+        <button
+          className="primary"
+          disabled={busy}
+          onClick={async () => {
+            const count = d.platforms.flatMap((p) =>
+              reviewCopy(resolved(initial, p), resolved(d, p)),
+            ).length
+            if (
+              !count ||
+              (await approve('有 ' + count + ' 处数字或链接待核对。已确认各平台内容并应用？'))
+            )
+              apply(d)
+          }}
+        >
           应用到工作台
         </button>
       </div>
-    </dialog>
+    </Flow>
   )
 }

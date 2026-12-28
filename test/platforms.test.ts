@@ -4,7 +4,8 @@ import { resolve } from 'node:path'
 import type { Browser } from 'playwright-core'
 import { launch, publishPage } from '../src/browser.ts'
 import { blank, type Kind, type Platform } from '../src/shared.ts'
-import { adapters } from '../src/platforms/index.ts'
+import { adapters, browserAdapter } from '../src/platforms/index.ts'
+import { zhihuDraftMatches } from '../src/platforms/zhihu.ts'
 import { Expired, receipt, ready, StepError } from '../src/platforms/tools.ts'
 
 let browser: Browser
@@ -22,6 +23,9 @@ async function pageFor(url: string, html: string) {
     route.request().url() === url
       ? route.fulfill({ contentType: 'text/html; charset=utf-8', body: html })
       : route.abort(),
+  )
+  await page.route('https://wx1.sinaimg.cn/fixture/*', (route) =>
+    route.fulfill({ path: resolve('web/icons/zhihu.png'), contentType: 'image/png' }),
   )
   await page.goto(url)
   return page
@@ -64,7 +68,7 @@ const fixtures: [Platform, Kind, string][] = [
        <div class="bcc-select-option-list" hidden><button class="bcc-option" onclick="this.parentNode.previousElementSibling.value=this.innerText;this.parentNode.hidden=true">含AI生成内容</button></div></div>
        <div class="select-controller"><p class="select-item-cont" onclick="document.querySelector('.drop-list-v2-item').hidden=false">vlog</p></div>
        <button class="drop-list-v2-item" title="音乐" hidden onclick="document.querySelector('.select-item-cont').innerText=this.innerText">音乐</button>
-       <input placeholder="输入标签"><div class="ql-editor" contenteditable="true"></div>` +
+       <div><input placeholder="输入标签" onkeydown="if(event.key==='Enter'){const chip=document.createElement('div');chip.innerText=this.value;this.before(chip);this.value=''}"></div><div class="ql-editor" contenteditable="true"></div>` +
       btn('立即投稿'),
   ],
   [
@@ -75,13 +79,15 @@ const fixtures: [Platform, Kind, string][] = [
   [
     'weibo',
     'photo',
-    '<textarea placeholder="有什么新鲜事"></textarea><input type="file" accept="image/png"><div class="picList"><img width="20" height="20"></div>' +
+    '<textarea placeholder="有什么新鲜事"></textarea><input type="file" accept="image/png" onchange="document.querySelector(\'.picList\').appendChild(new Image()).src=\'https://wx1.sinaimg.cn/fixture/upload.png\'"><div class="picList"></div>' +
       btn(' 发送 '),
   ],
   [
     'bilibili',
     'photo',
-    '<div class="bili-rich-textarea__inner" contenteditable="true"></div><input type="file" accept="image/png"><div class="bili-dyn-publishing__pictures"><img width="20" height="20"></div>' +
+    `<div class="bili-rich-textarea__inner" contenteditable="true"></div>
+     <input type="file" accept="image/png" onchange="document.querySelector('.bili-dyn-publishing__pictures img').hidden=false">
+     <div class="bili-dyn-publishing__pictures"><img width="20" height="20" hidden></div>` +
       btn('发布动态'),
   ],
   ['weibo', 'post', '<textarea placeholder="有什么新鲜事"></textarea>' + btn('发送')],
@@ -99,7 +105,9 @@ const fixtures: [Platform, Kind, string][] = [
     'article',
     '<div class="article-bar__title">' +
       title +
-      '</div><div class="editor__inner" contenteditable="true"></div><button onclick="this.nextElementSibling.hidden=false">发布文章</button><div class="modal" hidden><span>原创</span><span>文章标签</span><textarea placeholder="文章摘要">默认摘要</textarea><input placeholder="文章标签"><div class="tag-list"><span>测试</span></div>' +
+      '</div><div class="editor__inner" contenteditable="true"></div><button onclick="this.nextElementSibling.hidden=false">发布文章</button><div class="modal" hidden><input type="radio" id="original" value="original"><label for="original">原创</label>' +
+      '<div class="creation-statement-select"><input readonly value="个人观点，仅供参考" onclick="this.nextElementSibling.hidden=false"><ul hidden><li class="el-select-dropdown__item" onclick="this.parentElement.previousElementSibling.value=this.innerText;this.parentElement.hidden=true"><span>无声明</span></li></ul></div>' +
+      '<span>文章标签</span><textarea placeholder="文章摘要">默认摘要</textarea><input placeholder="文章标签"><div class="tag-list"><span>测试</span></div>' +
       btn('确认发布') +
       '</div>',
   ],
@@ -115,7 +123,7 @@ const fixtures: [Platform, Kind, string][] = [
 
 for (const [id, kind, html] of fixtures) {
   test('offline editor fixture: ' + id + ' ' + kind, { timeout: 20000 }, async (t) => {
-    const adapter = adapters[id]
+    const adapter = browserAdapter(id)
     const url = adapter.otherUrl?.(kind) ?? adapter.url
     const p = await pageFor(url, '<!doctype html><meta charset="UTF-8">' + html + '<output></output>')
     t.after(() => p.close())
@@ -143,6 +151,10 @@ for (const [id, kind, html] of fixtures) {
       },
     )
     assert.equal(marks, 1)
+    if (id === 'csdn') {
+      assert.equal(await p.locator('#original').isChecked(), true)
+      assert.equal(await p.locator('.creation-statement-select input').inputValue(), '无声明')
+    }
     if (id === 'csdn' || id === 'juejin')
       assert.equal(await p.locator('textarea[placeholder*=摘要]').inputValue(), d.summary)
     if (id === 'bilibili' && kind === 'video') {
@@ -163,6 +175,63 @@ for (const [id, kind, html] of fixtures) {
       )
   })
 }
+test('Bilibili keeps the first frame when the uploader selects it automatically', async (t) => {
+  const adapter = browserAdapter('bilibili')
+  const html = fixtures.find(([id, kind]) => id === 'bilibili' && kind === 'video')![2]
+  const p = await pageFor(
+    adapter.url,
+    html.replace(
+      'class="img-item-cover">第一帧',
+      `class="img-item-cover" onclick="this.dataset.clicked='yes'">第一帧`,
+    ) +
+      `<script>document.querySelector('input[type=file]').onchange = () =>
+        setTimeout(() => document.querySelector('.cover-empty').className='cover-img', 180)</script>`,
+  )
+  t.after(() => p.close())
+  await adapter.prepare(
+    p,
+    {
+      ...blank('video'),
+      platforms: ['bilibili'],
+      title: '封面',
+      body: '简介',
+      tags: ['测试'],
+      biliCover: 1,
+      biliDeclaration: '含AI生成内容',
+    },
+    [resolve('web/icons/zhihu.png')],
+    () => assert.fail('不应提交'),
+  )
+  assert.equal(await p.locator('.cover-img').count(), 1)
+  assert.equal(await p.locator('[data-clicked]').count(), 0)
+})
+test('Zhihu rejects a stale cloud draft missing the last picture or paragraph', async (t) => {
+  const p = await pageFor(
+    'https://zhuanlan.zhihu.com/p/12345678/edit',
+    title + '<div class="public-DraftEditor-content" contenteditable="true"></div>',
+  )
+  t.after(() => p.close())
+  await p.route('https://pic1.zhimg.com/fixture/*', (route) =>
+    route.fulfill({ path: resolve('web/icons/zhihu.png'), contentType: 'image/png' }),
+  )
+  await p.locator('input').fill('文章')
+  const body =
+    '开头\n\n![甲](media:ac263dd6-6fbb-401b-8656-f94054ced16c)\n\n中段\n\n![乙](media:a7ed7063-d730-4c82-b78a-d5fb6131b49a)\n\n结尾'
+  const prefix = '<p>开头</p><img src="https://pic1.zhimg.com/fixture/a"><p>中段</p>'
+  const both = prefix + '<img src="https://pic1.zhimg.com/fixture/b">'
+  for (const [html, matches] of [
+    [prefix, false],
+    [both, false],
+    [both + '<p>结尾</p>', true],
+  ] as const) {
+    await p.locator('[contenteditable]').evaluate(async (e, text) => {
+      e.innerHTML = text
+      await Promise.all(Array.from(e.querySelectorAll('img'), (i) => i.decode()))
+    }, html)
+    assert.equal(await zhihuDraftMatches(p, '文章', body), matches)
+    assert.equal(await zhihuDraftMatches(p, '错误标题', body), false)
+  }
+})
 test('logged out page cannot submit, body and drafts are not receipts', async (t) => {
   const url = adapters.kuaishou.url
   const p = await pageFor(

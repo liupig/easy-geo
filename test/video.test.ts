@@ -16,7 +16,7 @@ after(async () => {
   await browser.close()
 })
 
-test('Bilibili requires a specific declaration, rejects guessed categories and accepts an explicit choice', () => {
+test('Bilibili uses the configured declaration, rejects invalid values and respects an explicit choice', () => {
   const account: Account = { id: 'bilibili', state: 'connected', message: '', updated: 1 }
   const media: Media = { id: 'm', kind: 'video', size: 20, name: 'clip.mp4' }
   const draft = {
@@ -27,7 +27,10 @@ test('Bilibili requires a specific declaration, rejects guessed categories and a
     tags: ['MV'],
     original: true,
   }
-  assert.deepEqual(issues(draft, [account], [media]), ['请选择 B 站创作声明'])
+  assert.deepEqual(issues(draft, [account], [media]), [])
+  assert.deepEqual(issues({ ...draft, biliDeclaration: '未知声明' }, [account], [media]), [
+    '哔哩哔哩 创作声明无效',
+  ])
   const chosen = { ...draft, biliDeclaration: '含AI生成内容', biliCategory: '音乐' }
   assert.deepEqual(issues(chosen, [account], [media]), [])
   assert.deepEqual(issues({ ...chosen, biliCategory: 'bad' }, [account], [media]), ['B 站分区无效'])

@@ -3,11 +3,17 @@ import type { Draft, Kind } from '../shared.ts'
 export class Expired extends Error {}
 export class StepError extends Error {}
 export type Editor = Page | Frame
+export type PublishNotice = (message: string, state: 'verifying' | 'submitting') => void
+export type ReceiptWatch = { verificationRequested: boolean; finished: boolean }
 export type Adapter = {
   url: string
+  manageUrl?: string
   otherUrl?: (kind: Kind) => string
   ready: string
   loginButton?: RegExp
+  loginGate?: string
+  verification?: { prompt: RegExp; timeout: number; message: string }
+  draftSuccess?: RegExp
   prepare: (p: Page, d: Draft, files: string[], beforePublish: () => void) => Promise<Locator>
   success?: RegExp
   clickSubmit?: (p: Page, target: Locator, trial: boolean) => Promise<void>
@@ -58,8 +64,10 @@ export async function fill(p: Editor, css: string, value: string, label = '标�
   } catch {
     throw new StepError('无法填写' + label)
   }
+  // Some editors mount controls from an iframe into the main page's shadow DOM.
+  // Their DOM constructors belong to another window.
   const actual = await l.evaluate((e) =>
-    e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement ? e.value : e.textContent,
+    e.matches('input,textarea') ? (e as HTMLInputElement | HTMLTextAreaElement).value : e.textContent,
   )
   if (actual?.trim() !== value.trim()) throw new StepError(label + '未完整写入，可能超长')
 }
@@ -100,9 +108,9 @@ export async function upload(p: Editor, files: string[], type: 'video' | 'photo'
     .locator(
       'input[type=file][accept*="' +
         pattern +
-        '"],input[type=file][accept*="' +
+        '" i],input[type=file][accept*="' +
         (type === 'video' ? '.mp4' : '.jpg') +
-        '"]',
+        '" i]',
     )
     .first()
   const any = p.locator('input[type=file]').first()
@@ -135,10 +143,13 @@ export async function uploaded(p: Editor, ok: RegExp, timeout = 1200000) {
       throw new StepError('平台拒绝了素材，请检查大小和格式')
     if (
       (await exact(p, ok).isVisible()) &&
-      !(await exact(p, /^(上传中[.。…]*|取消上传|文件解析中.*)$/).isVisible())
+      !(await exact(
+        p,
+        /^(上传中[.。…]*|取消上传|文件解析中.*|正在处理.*|(上传中\s*)?\d{1,2}(\.\d+)?%)$/,
+      ).isVisible())
     )
       return
-    if ('isDetached' in p && p.isDetached()) throw new StepError('上传页面已关闭')
+    if ('isDetached' in p ? p.isDetached() : p.isClosed()) throw new StepError('上传页面已关闭')
     await sleep(750)
   }
   throw new StepError('等待素材处理完成超时')
@@ -171,17 +182,22 @@ export async function confirmDialog(p: Page, pattern: RegExp) {
     await click(confirm, '提交确认')
 }
 export const loginURL = (url: string) =>
-  /\/(newlogin|login|signin|passport)(?:[/?#]|$)|^https:\/\/(passport|account)\./i.test(url)
+  /\/(newlogin|login(?:\.html)?|sign_?in|passport|userAuth\/index)(?:[/?#]|$)|^https:\/\/(passport|account)\./i.test(
+    url,
+  )
+export async function gated(p: Page, a: Adapter) {
+  return (
+    loginURL(p.url()) ||
+    !!(a.loginGate && (await visible(p, a.loginGate).isVisible())) ||
+    (await exact(p, /^(扫码登录|验证码登录|立即登录|短信登录|登录\/注册)$/).isVisible())
+  )
+}
 export const challenge = (p: Page) =>
   exact(p, /^(请完成安全验证|请完成下列验证|请拖动滑块.*|请按住滑块.*|请进行身份验证|请完成验证后继续)$/)
 export async function ensureEditor(p: Page, adapter: Adapter, url: string) {
   const until = Date.now() + 32000
   while (Date.now() < until) {
-    if (
-      loginURL(p.url()) ||
-      (await exact(p, /^(扫码登录|验证码登录|立即登录|短信登录|登录\/注册)$/).isVisible())
-    )
-      throw new Expired('请在账号管理中重新登录')
+    if (await gated(p, adapter)) throw new Expired('请在账号管理中重新登录')
     if (await challenge(p).isVisible()) throw new Expired('平台要求额外验证，请重新登录')
     if (await ready(p, adapter, url)) return
     await sleep(500)
@@ -189,8 +205,7 @@ export async function ensureEditor(p: Page, adapter: Adapter, url: string) {
   throw new StepError('无法确认创作页已就绪，请检查账号权限和网络')
 }
 export async function ready(p: Page, a: Adapter, url: string) {
-  if (loginURL(p.url()) || !p.url().startsWith(new URL(url).origin + '/')) return false
-  if (await exact(p, /^(扫码登录|验证码登录|立即登录|短信登录|登录\/注册)$/).isVisible()) return false
+  if (!p.url().startsWith(new URL(url).origin + '/') || (await gated(p, a))) return false
   for (const frame of p.frames()) {
     if (frame !== p.mainFrame() && !frame.url().startsWith(new URL(url).origin + '/')) continue
     const matched = frame.locator(a.ready)
@@ -204,48 +219,108 @@ export async function ready(p: Page, a: Adapter, url: string) {
 }
 export const successText =
   /^\s*(?:恭喜[你您][，,！! ]*)?(?:视频|作品|文章|笔记|微博|动态|稿件|内容)?(?:发布成功|投稿成功|发送成功|提交成功|发表成功|已成功发布|已提交审核|发布成功，审核中)[！!。]?\s*$/
-export async function successVisible(p: Page, url: string) {
+async function platformTextVisible(p: Page, url: string, signal: RegExp) {
+  const origin = new URL(url).origin + '/'
   for (const frame of p.frames()) {
-    if (!frame.url().startsWith(new URL(url).origin + '/')) continue
-    const toast = frame.getByText(successText).filter({ visible: true })
-    if (
-      await toast
-        .evaluateAll((nodes) =>
-          nodes.some(
-            (n) =>
-              !n.closest('[contenteditable],textarea,.CodeMirror,.cm-editor,article,.editor-content'),
-          ),
-        )
-        .catch(() => false)
-    )
-      return true
+    if (!frame.url().startsWith(origin)) continue
+    const found = await frame
+      .getByText(signal)
+      .filter({ visible: true })
+      .evaluateAll((nodes) =>
+        nodes.some(
+          (n) =>
+            !n.closest(
+              '[contenteditable],textarea,.CodeMirror,.cm-editor,article,.editor-content,button,[role=button]',
+            ),
+        ),
+      )
+      .catch(() => false)
+    if (!found) continue
+    if (frame === p.mainFrame()) return true
+    const host = await frame.frameElement().catch(() => null)
+    if (host) {
+      try {
+        if (await host.isVisible().catch(() => false)) return true
+      } finally {
+        await host.dispose()
+      }
+    }
   }
   return false
 }
-export async function receipt(p: Page, a: Adapter, original: string, timeout = 40000) {
-  const until = Date.now() + timeout
+export const successVisible = (p: Page, url: string, signal = successText) =>
+  platformTextVisible(p, url, signal)
+export async function receipt(
+  p: Page,
+  a: Adapter,
+  original: string,
+  timeout = 40000,
+  draftSignal?: RegExp,
+  notice?: PublishNotice,
+  watch?: Readonly<ReceiptWatch>,
+) {
+  let until = Date.now() + timeout
+  let verifying = false
+  let verifyUntil = 0
+  let promptSeen = false
   while (Date.now() < until) {
+    if (watch?.finished) return
     if (p.isClosed()) break
     if (
+      !draftSignal &&
       a.success &&
       p.url() !== original &&
       new URL(p.url()).origin === new URL(original).origin &&
       a.success.test(new URL(p.url()).pathname)
     )
       return
-    if (await successVisible(p, original)) return
+    if (await successVisible(p, original, draftSignal)) return
+    const prompt = a.verification && (await platformTextVisible(p, original, a.verification.prompt))
+    if (watch?.finished) return
+    if (prompt) promptSeen = true
+    if (a.verification && (prompt || (watch?.verificationRequested && !promptSeen))) {
+      if (!verifying) {
+        // Refreshing a QR code must not restart the verification budget.
+        verifyUntil ||= Date.now() + a.verification.timeout
+        until = verifyUntil
+        verifying = true
+        const deadline = new Date(until).toLocaleTimeString('zh-CN', { hour12: false })
+        notice?.(a.verification.message + ' 验证截止时间为 ' + deadline + '。', 'verifying')
+        await p.bringToFront().catch(() => {})
+      }
+      await sleep(500)
+      continue
+    }
+    if (verifying) {
+      // Closing the dialog is not proof of verification or of a successful post.
+      verifying = false
+      until = Date.now() + timeout
+      notice?.('扫码提示已关闭，正在等待平台回执，请勿再次发布。', 'submitting')
+    }
     if (await challenge(p).isVisible()) throw new StepError('平台要求二次验证，提交结果待核实')
     const alert = visible(
       p,
-      '[role=alert], .el-message--error, .ant-message-error, .semi-toast-error, .byte-message-error',
+      '[role=alert], .el-message--error, .ant-message-error, .semi-toast-error, .byte-message-error, .toaster-v2-wrp.error, .toaster-v2-wrp.warning',
     )
     if (await alert.isVisible()) {
       const text = (await alert.innerText()).trim()
-      if (/失败|错误|请先|请选择|不能为空|不符合|超出|请填写|未通过|不支持/.test(text)) {
+      if (
+        /失败|错误|请先|请选择|不能为空|不符合|超出|请填写|未通过|不支持|开小差|请稍后|正在请求校验|频繁|请完成|已达上限|请勿重复|无法投稿|限制投稿/.test(
+          text,
+        )
+      ) {
         throw new StepError('平台提示「' + text.slice(0, 100) + '」，请核实是否提交')
       }
     }
     await sleep(250)
+  }
+  if (verifyUntil) {
+    const reason = p.isClosed()
+      ? '创作窗口已关闭'
+      : verifying
+        ? '等待本人扫码验证超时'
+        : '扫码提示已关闭'
+    throw new StepError(reason + '，未取得投稿回执。请先核对作品管理，避免重复发布')
   }
   throw new StepError('未收到明确的成功回执，请先核实平台记录，避免重复发布')
 }

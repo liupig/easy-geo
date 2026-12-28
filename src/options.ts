@@ -1,170 +1,121 @@
-import {
-  type Platform,
-  type Kind,
-  type Draft,
-  type Variant,
-  site,
-  biliDeclarations,
-  biliCategories,
-  categories,
-} from './catalog.ts'
+import type { Platform, Kind, Draft, Variant } from './catalog.ts'
+import { modeFor } from './catalog.ts'
+import { adapters } from './platforms/index.ts'
+import { declarationDefaults, networkFields, type Field } from './platforms/definition.ts'
+export type { Field } from './platforms/definition.ts'
 
-type Key = keyof Variant | 'biliDeclaration' | 'original'
-export type Field = {
-  key: Key
-  label: string
-  type: 'text' | 'longtext' | 'tags' | 'choice' | 'boolean' | 'number'
-  owner: 'ai' | 'user' | 'setting'
-  required?: boolean
-  max?: number
-  choices?: readonly string[]
-  hint?: string
-}
-const guidance: Record<Platform, string> = {
-  douyin: '标题用一句提问，引出一个具体画面或动作。描述简短有节奏，话题紧扣内容。',
-  xiaohongshu: '标题从画面细节或实用亮点切入，像给朋友的推荐。正文用短段分享，不编造个人经历。',
-  bilibili: '标题突出体裁、作品名和主题，简介写已知的作品信息。标签兼顾主题与风格。',
-  kuaishou: '用一句口语作标题，邀请大家一起看。标题与描述会拼在一起，避免重复第一句。',
-  weibo: '短句传达一个重点，可以用自然提问邀请讨论，避免堆叠标签。',
-  csdn: '标题以技术关键词开头，写清具体任务。正文用 Markdown 交代方法和验证步骤，保留原始代码。',
-  juejin:
-    '以痛点或踩坑场景开头拟标题。用 Markdown 写给开发者，交代取舍、实现和可复现结果，使用已有技术标签。',
-  zhihu: '标题用「为什么」或「如何」开头的问句，用纯文本展开依据和局限，不编造案例或引用。',
-  toutiao: '标题用白话说清影响或结果。正文写清背景和关键细节，用纯文本短段落，避免夸张。',
-  cnblogs: '标题以「实践笔记」开头。用技术记录的口吻交代环境、步骤、现象、结论，保留命令和代码。',
-}
-const manual: Partial<Record<Platform, string[]>> = {
-  bilibili: [
-    '添加分 P',
-    '转载来源及授权声明',
-    '参与话题活动',
-    '定时发布',
-    '加入合集',
-    '商业推广',
-    '视频元素及互动管理',
-  ],
-  xiaohongshu: ['原创及内容类型声明', 'PK 封面', '章节与合集', '关联活动', '可见范围与定时发布'],
-  douyin: [
-    '自主声明',
-    '视频章节',
-    '关联活动与合集',
-    '同时发布到其他账号',
-    '可见范围、下载权限与发布时间',
-  ],
-  kuaishou: ['作者声明', '视频章节与 PK 封面', '活动与关联热点', '地点', '下载、同城展示与发布时间'],
-}
-export function specFor(id: Platform, kind: Kind) {
-  const bili = id === 'bilibili' && kind === 'video'
-  const technical = id === 'csdn' || id === 'juejin'
+export function specFor(id: Platform, kind: Kind, youtubeWeb = false) {
+  const studio = id === 'youtube' && (youtubeWeb || kind !== 'video')
+  const { name, group, region = 'cn', formats, provider = 'browser' } = adapters[id]
+  const fmt = formats[kind]
+  if (!fmt) throw new Error('该平台不支持当前类型 ' + id)
   const fields: Field[] = []
   if (kind !== 'post')
     fields.push({
       key: 'title',
-      label: '标题',
+      label: fmt.titleLabel ?? '标题',
       type: 'text',
-      required: true,
+      required: !(studio && kind === 'photo'),
       owner: 'ai',
-      max: id === 'xiaohongshu' ? 20 : id === 'douyin' ? 30 : bili ? 80 : 100,
+      min: fmt.titleMin,
+      max: fmt.titleMax ?? 100,
     })
-  fields.push({
-    key: 'body',
-    label: bili ? '视频简介' : kind === 'video' ? '作品描述' : '正文',
-    type: 'longtext',
-    owner: 'ai',
-    required: kind !== 'video',
-    max: bili ? 2000 : id === 'xiaohongshu' || id === 'douyin' ? 1000 : 100000,
-  })
-  if (kind !== 'article' || technical)
+  if (fmt.bodyMax !== 0)
     fields.push({
-      key: 'tags',
-      label: technical || bili ? '标签' : '话题',
-      type: 'tags',
-      owner: 'ai',
-      max: bili ? 10 : 5,
-      required: bili || technical,
-      hint: '用字符串数组，每项最多 30 字，不加 #，不重复',
-    })
-  if (bili) {
-    fields.push(
-      {
-        key: 'biliCategory',
-        label: '分区',
-        type: 'choice',
-        choices: biliCategories,
-        owner: 'ai',
-        hint: '留空沿用平台推荐，歌曲或 MV 优先选择音乐',
-      },
-      {
-        key: 'biliCover',
-        label: '推荐封面',
-        type: 'number',
-        owner: 'setting',
-        choices: ['1', '2', '3', '4', '5'],
-        hint: '按系统推荐视频帧的顺序选取，默认第 1 张。不要猜测帧内画面。',
-      },
-      {
-        key: 'biliDeclaration',
-        label: '创作声明',
-        type: 'choice',
-        owner: 'user',
-        required: true,
-        choices: biliDeclarations,
-        hint: '必须来自用户明确说明，填写在共用稿顶层。转载稿暂未支持。',
-      },
-    )
-  }
-  if (technical)
-    fields.push({
-      key: 'summary',
-      label: '文章摘要',
+      key: 'body',
+      label: fmt.bodyLabel ?? (kind === 'video' ? '作品描述' : '正文'),
       type: 'longtext',
       owner: 'ai',
-      max: id === 'csdn' ? 120 : 90,
-      hint: '省略时使用平台摘要或正文开头',
+      required: (kind !== 'video' && !(studio && kind === 'photo')) || !!fmt.requireCaption,
+      max: fmt.bodyMax ?? 100000,
     })
-  if (id === 'juejin')
+  if (fmt.tags === 'required' || (kind !== 'article' && fmt.tags !== 'none')) {
     fields.push({
-      key: 'category',
-      label: '文章分类',
-      type: 'choice',
+      key: 'tags',
+      label: fmt.tags === 'required' ? '标签' : '话题',
+      type: 'tags',
       owner: 'ai',
-      required: true,
-      choices: categories,
+      max: fmt.maxTags ?? 5,
+      required: fmt.tags === 'required',
+      hint: '用字符串数组，每项最多 30 字，不加 #，不重复',
     })
-  if (id === 'csdn')
-    fields.push({
-      key: 'original',
-      label: '本人原创确认',
-      type: 'boolean',
-      owner: 'user',
-      required: true,
-      hint: '仅用户明确确认后在共用稿顶层设置 true',
-    })
+  }
+  fields.push(...(fmt.extra ?? []).filter((f) => !studio || f.key === 'youtubeType'))
   return {
     id,
-    name: site(id).name,
+    name,
     kind,
-    style: id === 'bilibili' && !bili ? '简洁的社区动态，用一个场景或细节与读者交流。' : guidance[id],
-    media: kind === 'video' ? '1 个 MP4 或 MOV' : kind === 'photo' ? '1 至 9 张 JPG 或 PNG' : '不带附件',
-    textLimit: id === 'xiaohongshu' || id === 'douyin' ? 1000 : undefined,
+    group,
+    region,
+    provider,
+    studio,
+    mode: modeFor(id, kind),
+    counting: fmt.counting,
+    separateTitle: fmt.separateTitle,
+    requireCaption: fmt.requireCaption,
+    photoLimit: kind === 'photo' ? (fmt.photoLimit ?? 9) : undefined,
+    forbidAngles: fmt.forbidAngles,
+    maxVideoBytes: kind === 'video' ? (provider === 'buffer' && !studio ? 1 : 2) * 1024 ** 3 : undefined,
+    style: fmt.style,
+    cover: fmt.cover,
+    media:
+      kind === 'video'
+        ? fmt.cover === 'optional'
+          ? '1 个 MP4 或 MOV，可在独立稿设置横封面'
+          : fmt.cover
+            ? '1 个 MP4 或 MOV，另需 1 张横版 JPG 或 PNG 封面'
+            : provider === 'buffer' && !studio
+              ? '1 个 MP4 或 MOV，最大 1 GB'
+              : '1 个 MP4 或 MOV'
+        : kind === 'photo'
+          ? (fmt.photoLimit === 1 ? '1 张' : '1 至 ' + (fmt.photoLimit ?? 9) + ' 张') +
+            ' JPG 或 PNG' +
+            (provider === 'buffer' ? '' : ' · 可从 Markdown 按顺序提取')
+          : kind === 'article'
+            ? 'Markdown 正文插图 · 按原位置上传'
+            : '不带附件',
+    textLimit: fmt.textLimit,
     fields,
-    unmanaged: kind === 'video' || (kind === 'photo' && id === 'xiaohongshu') ? (manual[id] ?? []) : [],
+    unmanaged: fmt.unmanaged ?? [],
   }
 }
 export type Spec = ReturnType<typeof specFor>
 export function variantErrors(spec: Spec, variant: Variant) {
   const errors: string[] = []
   for (const key of Object.keys(variant)) {
+    if (key === 'cover' && spec.cover) continue
     if (!spec.fields.some((f) => f.key === key && f.owner !== 'user'))
       errors.push(spec.name + ' 不接受独立字段 ' + key)
   }
   return errors
 }
+// Fill missing choices without rewriting a saved per-post decision, including false.
+export function applyDeclarationDefaults(
+  input: Omit<Draft, 'original'> & { original?: boolean },
+): Draft {
+  const csdn = input.kind === 'article' && input.platforms.includes('csdn')
+  const d = { ...input, original: input.original ?? (csdn && declarationDefaults.original) }
+  if (d.kind === 'video' && d.platforms.includes('bilibili'))
+    d.biliDeclaration ||= declarationDefaults.biliDeclaration
+  if (csdn) d.csdnDeclaration ||= declarationDefaults.csdnDeclaration
+  return d
+}
 // Projection is shared by the workbench, API preview and actual delivery/retry.
 export function resolved(d: Draft, id: Platform): Draft {
   const { variants, brief, ...base } = d
   const merged = { ...base, ...variants?.[id], platforms: [id] }
-  const keys = new Set(specFor(id, d.kind).fields.map((f) => f.key))
+  if (id !== 'youtube') delete merged.youtubeWeb
+  const spec = specFor(id, d.kind, !!d.youtubeWeb)
+  const keys = new Set(spec.fields.map((f) => f.key))
+  for (const key of networkFields) if (!keys.has(key)) delete merged[key]
+  if (
+    !spec.cover ||
+    (spec.cover === 'optional' &&
+      !variants?.[id]?.cover &&
+      !(d.platforms.length === 1 && d.platforms[0] === id))
+  )
+    delete merged.cover
+  if (!keys.has('body')) merged.body = ''
   if (!keys.has('category')) merged.category = ''
   if (!keys.has('summary')) delete merged.summary
   if (!keys.has('biliDeclaration')) {
@@ -173,7 +124,8 @@ export function resolved(d: Draft, id: Platform): Draft {
     delete merged.biliCover
   }
   if (!keys.has('original')) merged.original = false
+  if (!keys.has('csdnDeclaration')) delete merged.csdnDeclaration
   if (!keys.has('tags')) merged.tags = []
   if (!keys.has('title')) merged.title = ''
-  return merged
+  return applyDeclarationDefaults(merged)
 }

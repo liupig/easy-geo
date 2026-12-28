@@ -1,10 +1,68 @@
-import { button, click, exact, fill, markdown, visible, wait, type Adapter } from './tools.ts'
-export const juejin: Adapter = {
+import { transfer, requireEmpty } from '../workspace/article-media.ts'
+import { type PlatformModule } from './definition.ts'
+import type { Page } from 'playwright-core'
+import { button, click, exact, fill, markdown, visible, wait, StepError } from './tools.ts'
+// The editor still accepts files for accounts that cannot publish. The creator
+// dashboard shows the binding requirement before the publish dialog appears.
+export const juejinArticles = 'https://juejin.cn/creator/content/article/essays'
+export async function checkJuejinPublishing(page: Page, timeout = 4500) {
+  const prompt = page
+    .getByText(/需要绑定手机号后才可.{0,12}发布内容/)
+    .filter({ visible: true })
+    .first()
+  if (
+    await prompt.waitFor({ state: 'visible', timeout }).then(
+      () => true,
+      () => false,
+    )
+  )
+    throw new StepError('掘金要求先绑定手机号才能发布。请在掘金创作中心完成绑定，本次未提交。')
+}
+export const categories = ['后端', '前端', 'Android', 'iOS', '人工智能', '开发工具', '代码人生', '阅读']
+export const juejin: PlatformModule = {
+  name: '稀土掘金',
+  icon: 'juejin.png',
+  group: 'tech',
+  formats: {
+    article: {
+      style:
+        '以痛点或踩坑场景开头拟标题。用 Markdown 写给开发者，交代取舍、实现和可复现结果，使用已有技术标签。',
+      tags: 'required',
+      extra: [
+        {
+          key: 'summary',
+          label: '文章摘要',
+          type: 'longtext',
+          owner: 'ai',
+          max: 90,
+          hint: '省略时使用平台摘要或正文开头',
+        },
+        {
+          key: 'category',
+          label: '文章分类',
+          formLabel: '掘金分类',
+          placeholder: '请选择分类',
+          type: 'choice',
+          owner: 'ai',
+          required: true,
+          choices: categories,
+        },
+      ],
+    },
+  },
   url: 'https://juejin.cn/editor/drafts/new?v=2',
+  manageUrl: juejinArticles,
   ready: '.title-input,.bytemd-editor,.CodeMirror',
   async prepare(p, d, _files, beforePublish) {
-    await fill(p, '.title-input,input[placeholder*="标题"]', d.title)
-    await markdown(p, d.body)
+    const heading = '.title-input,input[placeholder*="标题"]'
+    const editor = await wait(
+      visible(p, '.CodeMirror,.cm-content,.bytemd-editor textarea,textarea#editor'),
+      'Markdown 编辑器',
+    )
+    await requireEmpty(visible(p, heading), editor)
+    const body = await transfer(editor, d.body, _files)
+    await fill(p, heading, d.title)
+    await markdown(p, body)
     const first = await button(p, /^发\s*布$/)
     beforePublish()
     await click(first, '打开发布设置')

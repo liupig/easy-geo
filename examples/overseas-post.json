@@ -1,0 +1,10 @@
+{
+  "kind": "post",
+  "platforms": ["bluesky", "threads", "linkedin", "x"],
+  "body": "A morning ride along the river.",
+  "tags": ["cycling"],
+  "variants": {
+    "linkedin": { "body": "A quiet start to the day with a ride along the river." },
+    "x": { "body": "Morning ride by the river." }
+  }
+}

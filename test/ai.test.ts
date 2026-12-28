@@ -93,6 +93,7 @@ test('field catalog covers every supported combination and separates recommendat
   assert.equal(get('biliCover').owner, 'setting')
   assert.equal(get('biliDeclaration').choices.length, 5)
   assert.equal(get('biliDeclaration').owner, 'user')
+  assert.equal(get('biliDeclaration').defaultValue, '内容无需标注')
   assert.equal(get('tags').max, 10)
   assert.ok(unmanaged.includes('定时发布'))
   assert.equal((await api('options?kind=article&platform=douyin')).statusCode, 400)
@@ -167,7 +168,8 @@ test('per-platform limits are applied after merging shared and independent field
     },
   }
   const preview = (await api('check', payload)).json()
-  assert.deepEqual(preview.errors, ['请上传一个视频', '请选择 B 站创作声明'])
+  assert.deepEqual(preview.errors, ['请上传一个视频'])
+  assert.equal(preview.previews.bilibili.biliDeclaration, '内容无需标注')
   assert.equal(preview.previews.bilibili.title, payload.title)
   assert.equal(preview.previews.douyin.title, '抖音版')
   assert.equal(preview.previews.douyin.brief, undefined)
@@ -185,8 +187,9 @@ test('per-platform limits are applied after merging shared and independent field
 test('preview, SQLite, queue and failed delivery retries use the same platform-specific copy', async (t) => {
   const { api, settle, delivered, store, id } = harness(t)
   const result = (await api('ai/generate', { ...video, media: [id] })).json()
-  assert.deepEqual(result.errors, ['请选择 B 站创作声明'])
-  assert.equal((await api('jobs', result.draft)).statusCode, 400)
+  assert.deepEqual(result.errors, [])
+  assert.equal(result.draft.biliDeclaration, '内容无需标注')
+  assert.equal((await api('jobs', { ...result.draft, biliDeclaration: '无效值' })).statusCode, 400)
   const d = { ...result.draft, biliDeclaration: '含AI生成内容' }
   assert.equal((await api('drafts', d, 'PUT')).statusCode, 200)
   assert.deepEqual((await api('drafts')).json().drafts[0], d)
@@ -222,7 +225,36 @@ test('article generation supports summaries, categories and strict confirmation 
   assert.equal(resolved(draft, 'juejin').category, '开发工具')
   assert.equal(resolved(draft, 'csdn').summary, '技术笔记')
   assert.equal(resolved(draft, 'zhihu').summary, undefined)
-  assert.equal(draft.original, false)
+  assert.equal(draft.original, true)
+  assert.equal(resolved(draft, 'csdn').csdnDeclaration, '无声明')
+  assert.equal(resolved(draft, 'zhihu').original, false)
+  assert.equal(resolved(draft, 'zhihu').csdnDeclaration, undefined)
+})
+test('missing declarations inherit defaults while explicit choices and opt-outs survive preview', async (t) => {
+  const { api, store } = harness(t)
+  const article = {
+    kind: 'article',
+    title: '数据库写入结果校验方法',
+    body: '正文',
+    tags: ['数据库'],
+    platforms: ['csdn'],
+  }
+  const preview = async (data: object) => (await api('check', data)).json()
+  const first = await preview(article)
+  assert.equal(first.previews.csdn.original, true)
+  assert.equal(first.previews.csdn.csdnDeclaration, '无声明')
+  const override = await preview({
+    ...article,
+    original: false,
+    csdnDeclaration: '部分内容由AI辅助生成',
+  })
+  assert.equal(override.previews.csdn.original, false)
+  assert.equal(override.previews.csdn.csdnDeclaration, '部分内容由AI辅助生成')
+  assert.ok(override.errors.some((x: string) => x.includes('未勾选原创')))
+  const v = await preview({ kind: 'video', platforms: ['bilibili', 'douyin'] })
+  assert.equal(v.previews.bilibili.biliDeclaration, '内容无需标注')
+  assert.equal(v.previews.douyin.biliDeclaration, undefined)
+  assert.equal(store.history().length, 0)
 })
 test('writing UI generates, edits, restores, and reloads drafts without sending jobs', async (t) => {
   const { app, store } = harness(t)
@@ -234,7 +266,7 @@ test('writing UI generates, edits, restores, and reloads drafts without sending 
   const errors: string[] = []
   p.on('pageerror', (e) => errors.push(e.message))
   const click = (name: string) => p.getByRole('button', { name, exact: true }).click()
-  const dialog = p.getByRole('dialog')
+  const dialog = p.locator('#workflow > .flow-page:visible')
   await p.goto(base)
   await click('全选已登录')
   await click('AI 分平台写稿')
@@ -243,7 +275,7 @@ test('writing UI generates, edits, restores, and reloads drafts without sending 
   await dialog.getByText(/已生成/).waitFor()
   await click('哔哩哔哩')
   assert.equal(await dialog.getByLabel('分区', { exact: true }).inputValue(), '音乐')
-  assert.equal(await dialog.getByLabel('创作声明', { exact: true }).inputValue(), '')
+  assert.equal(await dialog.getByLabel('创作声明', { exact: true }).inputValue(), '内容无需标注')
   await dialog.getByLabel('推荐封面', { exact: true }).selectOption('3')
   await dialog.getByLabel('标题', { exact: true }).fill('手动修改标题')
   await click('小红书')

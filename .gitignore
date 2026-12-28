@@ -7,5 +7,6 @@ dist/
 *.db*
 coverage/
 test-results/
+acceptance-results/
 *.tsbuildinfo
 .DS_Store

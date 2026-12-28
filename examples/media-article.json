@@ -1,0 +1,11 @@
+{
+  "kind": "article",
+  "platforms": ["wechat", "baijiahao", "sohu", "netease", "penguin"],
+  "title": "发布前怎样核对各平台的文章",
+  "body": "先检查标题和正文，再逐一确认平台、账号与操作方式。\n发布后按平台核对回执，避免重复提交。",
+  "variants": {
+    "wechat": {
+      "title": "文章发布前，先核对这三项"
+    }
+  }
+}

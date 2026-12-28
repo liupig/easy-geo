@@ -1,3 +1,4 @@
+import { type PlatformModule, withTags } from './definition.ts'
 import {
   button,
   click,
@@ -10,9 +11,8 @@ import {
   visible,
   write,
   StepError,
-  type Adapter,
 } from './tools.ts'
-import { withTags, type Draft } from '../shared.ts'
+import type { Draft } from '../catalog.ts'
 import type { Page, Locator } from 'playwright-core'
 
 export async function chooseNoteType(p: Page, video: boolean) {
@@ -116,7 +116,28 @@ export async function clickNoteSubmit(p: Page, target: Locator, trial: boolean) 
   }
 }
 
-export const xiaohongshu: Adapter = {
+export const xiaohongshu: PlatformModule = {
+  name: '小红书',
+  icon: 'xiaohongshu.ico',
+  group: 'community',
+  formats: {
+    video: {
+      style:
+        '标题从画面细节或实用亮点切入，像给朋友的推荐。正文两小段，用具体细节开头，不编造个人经历。',
+      textLimit: 1000,
+      unmanaged: ['原创及内容类型声明', 'PK 封面', '章节与合集', '关联活动', '可见范围与定时发布'],
+      titleMax: 20,
+      bodyMax: 1000,
+    },
+    photo: {
+      style:
+        '标题从画面细节或实用亮点切入，像给朋友的推荐。正文两小段，用具体细节开头，不编造个人经历。',
+      textLimit: 1000,
+      unmanaged: ['原创及内容类型声明', 'PK 封面', '章节与合集', '关联活动', '可见范围与定时发布'],
+      titleMax: 20,
+      bodyMax: 1000,
+    },
+  },
   url: 'https://creator.xiaohongshu.com/publish/publish?source=official',
   ready: '.creator-tab,input.upload-input[type=file], input[type=file][accept*="video"]',
   async prepare(p, d, files) {

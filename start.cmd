@@ -7,7 +7,8 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-if not exist node_modules\tsx (
+node --input-type=module -e "import 'tsx'; import 'sharp'; import 'markdown-it'; import '@js-temporal/polyfill'" >nul 2>&1
+if errorlevel 1 (
   call npm ci
   if errorlevel 1 (
     pause

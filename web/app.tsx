@@ -1,12 +1,15 @@
+import { approve } from './workspace/Flow.tsx'
+import { EditorReviews } from './workspace/EditorReview.tsx'
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Video,
+  Globe2,
   Images,
   FileText,
   MessageSquareText,
   CloudUpload,
-  Send,
+  Monitor,
   Check,
   X,
   ArrowUpRight,
@@ -17,11 +20,11 @@ import {
   SquarePen,
   Save,
   Trash2,
-  Layers3,
   Terminal,
   Info,
   UsersRound,
   ShieldCheck,
+  ListChecks,
   ChevronRight,
   FileVideo,
   FileImage,
@@ -35,14 +38,12 @@ import {
   active,
   blank,
   catalog,
-  categories,
-  biliDeclarations,
-  biliCategories,
   issues,
   kinds,
   site,
   status,
-  supports,
+  specFor,
+  modeFor,
   resolved,
   type Account,
   type Draft,
@@ -52,33 +53,53 @@ import {
   type Platform,
 } from '../src/shared.ts'
 import './app.css'
+import { PlatformDirectory, PlatformRows } from './Platforms.tsx'
 import { Writer, setCategory } from './Writer.tsx'
+import { BufferConnection } from './BufferConnection.tsx'
+import { DirectPanel, DirectSignIn, emptyDirect } from './Direct.tsx'
+import { networks, formats, youtubeFormat, type Network } from '../src/direct/catalog.ts'
+import { networkFields } from '../src/platforms/definition.ts'
+
+import { LibraryBig, CalendarDays, FolderPlus, ImagePlus } from 'lucide-react'
+import { api } from './workspace/api.ts'
+import { Profiles, emptyAccounts } from './workspace/Accounts.tsx'
+import { Library, SaveRevision } from './workspace/Library.tsx'
+import { Audit } from './workspace/Audit.tsx'
+import { Health } from './workspace/Health.tsx'
+import { PublishPreview } from './workspace/PublishPreview.tsx'
+import { Guide } from './workspace/Guide.tsx'
+import { useRecovery, Restore } from './workspace/Recovery.tsx'
+import { Assets } from './workspace/Media.tsx'
+import { MarkdownImport } from './workspace/MarkdownImport.tsx'
+import { Delivery } from './workspace/Delivery.tsx'
+import { Batch, Calendar } from './workspace/Calendar.tsx'
+import { Photo, Panel, useData, useTask } from './workspace/ui.tsx'
+import type { Revision } from '../src/workspace/contracts.ts'
+import './workspace/workspace.css'
+import type { Coverage } from '../src/workspace/coverage.ts'
+import { leaveView } from './workspace/Flow.tsx'
+import { Verification, UploadProgress, uploadLocal } from './workspace/Uploads.tsx'
+import './studio.css'
+import { Requirements } from './workspace/Requirements.tsx'
+import { Support, TargetCheck } from './workspace/Support.tsx'
 
 const sections = [
   ['内容发布', SquarePen],
   ['平台账号', UsersRound],
   ['发布记录', History],
+  ['内容库', LibraryBig],
+  ['发布日历', CalendarDays],
 ] as const
-const tabs = { video: Video, photo: Images, article: FileText, post: MessageSquareText }
-const states = { offline: '未登录', connected: '已登录', expired: '登录过期', opening: '等待登录' }
+const supportPage = sections.length
+const requirementsPage = supportPage + 1
+const tabs = { photo: Images, video: Video, article: FileText, post: MessageSquareText }
+const loginStatus = { offline: '未登录', connected: '已登录', expired: '登录过期', opening: '等待登录' }
+const connectionStatus = { connected: '已连接', offline: '未连接', expired: '已过期', opening: '连接中' }
 const time = (ms: number) => new Date(ms).toLocaleString('zh-CN', { hour12: false })
-const base = 'http://127.0.0.1:17321/api'
+const base = window.location.origin + '/api'
+const previewInstance = window.location.hostname === '127.0.0.1' && window.location.port === '17322'
 const sizes = (n: number) =>
   n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : (n / 1024).toFixed(1) + ' KB'
-async function api<T>(url: string, method = 'GET', body?: unknown, key?: string): Promise<T> {
-  const headers: Record<string, string> = { 'X-Easy-Geo': 'web' }
-  if (key) headers['Idempotency-Key'] = key
-  const file = body instanceof FormData
-  if (body && !file) headers['Content-Type'] = 'application/json'
-  const res = await fetch('/api/' + url, {
-    method,
-    headers,
-    body: file ? body : body ? JSON.stringify(body) : undefined,
-  })
-  const out = await res.json()
-  if (!res.ok) throw new Error(out.error || '请求失败')
-  return out
-}
 function Brand({ id }: { id: Platform }) {
   return (
     <span className={'brand ' + id}>
@@ -89,18 +110,105 @@ function Brand({ id }: { id: Platform }) {
 function selectedDraft(d: Draft, platforms: Platform[]) {
   const variants = { ...d.variants }
   for (const id of d.platforms) if (!platforms.includes(id)) delete variants[id]
-  return { ...d, platforms, variants }
+  const cover = platforms.some((id) => specFor(id, d.kind).cover === 'required') ? d.cover : undefined
+  const next = { ...d, platforms, variants, cover }
+  if (!platforms.includes('youtube')) delete next.youtubeWeb
+  const fields = new Set(platforms.flatMap((p) => specFor(p, d.kind).fields.map((f) => f.key)))
+  for (const key of networkFields) if (!fields.has(key)) delete next[key]
+  return next
+}
+function resultSummary(job: Job) {
+  const drafts = job.deliveries.filter((x) => modeFor(x.platform, job.draft.kind) === 'draft')
+  const published = job.deliveries.length - drafts.length
+  return [
+    published &&
+      job.deliveries.filter((x) => x.state === 'accepted').length + ' / ' + published + ' 个平台已接收',
+    drafts.length &&
+      drafts.filter((x) => x.state === 'drafted').length + ' / ' + drafts.length + ' 个平台已存草稿',
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 function jobName(d: Draft) {
   const first = resolved(d, d.platforms[0])
   return first.title || first.body.slice(0, 55)
 }
+function parameterPlatform() {
+  return catalog.find((p) => location.hash === '#requirements/' + p.id)?.id ?? 'douyin'
+}
 function App() {
-  const [writing, setWriting] = useState(false)
-  const [page, setPage] = useState(0),
-    [online, setOnline] = useState(false)
+  const [requirements, showRequirements] = useState<Platform>(parameterPlatform)
+  const [direct, openDirect] = useState<Network | undefined>(() =>
+    networks.find((id) => window.location.hash === '#direct/' + id),
+  )
+  const directState = useData('direct', emptyDirect, 4000)
+  const [panel, pop] = useState(''),
+    [receipt, inspect] = useState(''),
+    [epoch, bump] = useState(0)
+  const [historyFilter, filterHistory] = useState('')
+  const matchesHistory = (job: Job, filter: string) =>
+    !filter ||
+    job.deliveries.some((x) => (filter === 'public' ? x.visibility === 'public' : x.state === filter))
+  const [versions, setVersions] = useState<Partial<Record<Kind, Revision>>>({})
+  const profiles = useData('accounts', emptyAccounts, 15000)
+  const [connecting, setConnecting] = useState<Platform>()
+  const [writing, setWriting] = useState<Platform>()
+  const [scheduled, setScheduled] = useState(false)
+  const [immediateAccounts, setImmediateAccounts] = useState(false)
+  const [dragged, movePhoto] = useState<number>()
+  const [tagsOpen, editTags] = useState(false)
+  const [page, showPage] = useState(() =>
+    location.hash.startsWith('#requirements')
+      ? requirementsPage
+      : location.hash === '#support'
+        ? supportPage
+        : 0,
+  )
+  const [online, setOnline] = useState(false)
+  const coverage = useData<{ items: Coverage; warning: string } | null>('coverage', null, 15000)
+  const [calendarList, openList] = useState(false)
+  function setPage(index: number, afterBatch = false) {
+    openList(index === 4 && afterBatch)
+    if (
+      index >= supportPage ||
+      location.hash.startsWith('#requirements') ||
+      location.hash === '#support'
+    ) {
+      const hash =
+        index === requirementsPage
+          ? '#requirements/' + requirements
+          : index === supportPage
+            ? '#support'
+            : ''
+      history.replaceState(null, '', location.pathname + location.search + hash)
+    }
+    window.scrollTo(0, 0)
+    showPage(index)
+    if (index === supportPage) {
+      void coverage.reload()
+    }
+  }
+  useEffect(() => {
+    const move = () => {
+      const target = networks.find((id) => location.hash === '#direct/' + id)
+      openDirect(target)
+      if (location.hash.startsWith('#requirements')) {
+        showRequirements(parameterPlatform())
+        showPage(requirementsPage)
+        window.scrollTo(0, 0)
+        return
+      }
+      if (target) return
+      showPage((old) => (location.hash === '#support' ? supportPage : old >= supportPage ? 0 : old))
+    }
+    window.addEventListener('hashchange', move)
+    return () => window.removeEventListener('hashchange', move)
+  }, [])
   const [accounts, setAccounts] = useState<Account[]>([])
+  const [available, setAvailable] = useState<typeof catalog>([])
   const [jobs, setJobs] = useState<Job[]>([])
+  const visibleJobs = jobs.filter((j) => matchesHistory(j, historyFilter))
+  const verification = jobs.flatMap((job) => job.deliveries).find((x) => x.state === 'verifying')
   const [docs, setDocs] = useState(false),
     [busy, setBusy] = useState(false)
   const [message, setMessage] = useState(''),
@@ -113,6 +221,7 @@ function App() {
     post: blank('post'),
   })
   const [media, setMedia] = useState<Media[]>([])
+  const [progress, setProgress] = useState<{ name: string; percent: number }>()
   const [drag, setDrag] = useState(false),
     [limit, setLimit] = useState(20)
   const timer = useRef<number>(0),
@@ -123,20 +232,137 @@ function App() {
     video = kind === 'video',
     photo = kind === 'photo',
     article = kind === 'article'
-  const filtered = catalog.filter((p) => supports(p.id, kind))
+  const current = versions[kind]
+  const savedDrafts = useRef({ ...drafts })
+  const [incoming, requestLoad] = useState<Revision>()
+  const preserve = useTask()
+  function unsaved(k: Kind) {
+    return (
+      drafts[k] !== savedDrafts.current[k] &&
+      JSON.stringify(drafts[k]) !== JSON.stringify(savedDrafts.current[k])
+    )
+  }
+  useEffect(() => {
+    function protect(event: BeforeUnloadEvent) {
+      if ((Object.keys(drafts) as Kind[]).some(unsaved)) {
+        event.preventDefault()
+        event.returnValue = true
+      }
+    }
+    window.addEventListener('beforeunload', protect)
+    return () => window.removeEventListener('beforeunload', protect)
+  }, [drafts])
+  const recovery = useRecovery(drafts, versions, unsaved, loading)
+  function loadRevision(r: Revision) {
+    if (loading || busy) {
+      toast('请等当前操作完成后再载入稿件')
+      return
+    }
+    if (unsaved(r.content.kind)) {
+      requestLoad(r)
+      return
+    }
+    applyRevision(r)
+  }
+  function applyRevision(r: Revision) {
+    const k = r.content.kind
+    recovery.clear(k)
+    savedDrafts.current[k] = r.content
+    requestLoad(undefined)
+    setDrafts((ds) => ({ ...ds, [k]: r.content }))
+    setVersions((v) => ({ ...v, [k]: r.id ? r : undefined }))
+    setMedia((ms) => [...ms, ...r.media.filter((m) => !ms.some((o) => o.id === m.id))])
+    setTags((t) => ({ ...t, [k]: r.content.tags.join('，') }))
+    changeKind(k)
+    setPage(0)
+    pop('')
+    toast('已载入工作台')
+  }
+  const filtered = available.filter((p) => p.kinds.includes(kind))
+  const channels = directState.data.connections.filter(
+    (c) => c.network === 'youtube' && c.mode === 'browser',
+  )
+  const linkedStudio =
+    channels.find((c) => c.generation === d.youtubeWeb) ??
+    channels.find((c) => !c.needsLogin) ??
+    channels[0]
+  const studio = linkedStudio?.needsLogin ? undefined : linkedStudio
+  const webReady = !!studio && kind !== 'article'
+  const webSelected = !!d.youtubeWeb && selected.includes('youtube')
+  useEffect(() => {
+    if (webSelected) setScheduled(false)
+  }, [webSelected])
+  const maxPhotos = webSelected ? 10 : 9
+  const staleChannel = webSelected && (!studio || studio.generation !== d.youtubeWeb)
+  const checkAccounts = accounts.map((a) =>
+    a.id === 'youtube' ? { ...a, youtubeWeb: studio?.generation } : a,
+  )
+  const specs = selected.map((id) => specFor(id, kind, webSelected))
+  const bufferTargets = specs.filter((s) => s.provider === 'buffer' && !s.studio)
+  const draftTargets = specs.filter((s) => s.mode === 'draft')
+  const needsCover = specs.filter((s) => s.cover === 'required')
+  const cover = media.find((m) => m.id === d.cover)
+  const clip = video ? media.find((m) => m.id === d.media[0]) : undefined
+  const draftOnly = selected.length > 0 && draftTargets.length === selected.length
+  const multiple = selected.filter((id) =>
+    profiles.data.profiles.some((p) => p.platform === id && !p.primary && p.state === 'connected'),
+  )
+  const chooseTargets = multiple.length > 0 && !webSelected
+  function openBatch(now = false) {
+    setImmediateAccounts(now)
+    pop('batch')
+  }
   const account = (id: Platform) => accounts.find((a) => a.id === id)
-  const ready = filtered.filter((p) => account(p.id)?.state === 'connected').map((p) => p.id)
+  const ready = filtered
+    .filter((p) =>
+      p.id === 'youtube'
+        ? webReady || (video && account(p.id)?.state === 'connected')
+        : account(p.id)?.state === 'connected',
+    )
+    .map((p) => p.id)
+  const connectedCount = new Set([
+    ...accounts.filter((a) => a.state === 'connected').map((a) => a.id),
+    ...directState.data.connections.filter((c) => !c.needsLogin).map((c) => c.network),
+    ...profiles.data.profiles.filter((p) => p.state === 'connected').map((p) => p.platform),
+  ]).size
+  const orderedPlatforms = [...filtered].sort(
+    (a, b) => Number(ready.includes(b.id)) - Number(ready.includes(a.id)),
+  )
   const tagText = tags[kind] ?? d.tags.join('，')
   const independent = selected.filter((id) => d.variants?.[id])
   const sharedTitle = selected.filter((id) => d.variants?.[id]?.title === undefined)
   const sharedTags = selected.filter((id) => d.variants?.[id]?.tags === undefined)
-  const maxTags = video && sharedTags.length === 1 && sharedTags[0] === 'bilibili' ? 10 : 5
+  const sharedLimit = (ids: Platform[], key: 'title' | 'tags', fallback: number) => {
+    const limits = ids.flatMap((id) =>
+      specFor(id, kind)
+        .fields.filter((f) => f.key === key)
+        .map((f) => f.max ?? fallback),
+    )
+    return limits.length ? Math.min(...limits) : fallback
+  }
+  const maxTags = sharedLimit(sharedTags, 'tags', 5)
+  const maxTitle = sharedLimit(sharedTitle, 'title', 100)
   const update = (part: Partial<Draft>) =>
     setDrafts((ds) => {
       const current = ds[kind]
       const next = part.platforms ? selectedDraft(current, part.platforms) : current
+      if (
+        part.platforms?.includes('youtube') &&
+        !current.platforms.includes('youtube') &&
+        studio &&
+        (!video || account('youtube')?.state !== 'connected')
+      ) {
+        next.youtubeWeb = studio.generation
+        if (video) next.youtubeType ??= '普通视频'
+      }
       return { ...ds, [kind]: { ...next, ...part } }
     })
+  function reorder(from: number, to: number) {
+    if (from < 0 || from >= d.media.length || from === to || to < 0 || to >= d.media.length) return
+    const ids = [...d.media]
+    ids.splice(to, 0, ...ids.splice(from, 1))
+    update({ media: ids })
+  }
   const toast = (s: string) => {
     setMessage(s)
     clearTimeout(timer.current)
@@ -144,10 +370,12 @@ function App() {
   }
   async function refresh() {
     const [data, list] = await Promise.all([
-      api<{ accounts: Account[] }>('platforms'),
+      api<{ accounts: Account[]; platforms: { id: Platform }[] }>('platforms'),
       api<Job[]>('jobs?limit=' + limit),
     ])
-    setAccounts(data.accounts)
+    const registered = new Set(data.platforms.map((p) => p.id))
+    setAvailable(catalog.filter((p) => registered.has(p.id)))
+    setAccounts(data.accounts.filter((a) => registered.has(a.id)))
     setJobs(list)
     setOnline(true)
   }
@@ -170,7 +398,9 @@ function App() {
   useEffect(() => {
     api<{ drafts: Draft[]; media: Media[] }>('drafts')
       .then((data) => {
-        setDrafts((ds) => ({ ...ds, ...Object.fromEntries(data.drafts.map((x) => [x.kind, x])) }))
+        const restored = Object.fromEntries(data.drafts.map((x) => [x.kind, x]))
+        Object.assign(savedDrafts.current, restored)
+        setDrafts((ds) => ({ ...ds, ...restored }))
         setMedia(data.media)
       })
       .catch(() => toast('草稿未能载入，请刷新页面'))
@@ -189,20 +419,21 @@ function App() {
   }
   const login = (id: Platform) =>
     run(async () => {
+      if (site(id).provider === 'buffer') return setConnecting(id)
       const data = await api<{ accounts: Account[] }>('platforms/' + id + '/login', 'POST')
       setAccounts(data.accounts)
       toast('请在新窗口登录' + site(id).name + '，验证通过后窗口会自动关闭')
     })
   const verify = (id: Platform) =>
     run(async () => {
-      toast('正在打开创作页检测登录状态…')
+      toast(site(id).provider === 'buffer' ? '正在核对 Buffer 渠道…' : '正在打开创作页检测登录状态…')
       const a = await api<Account>('platforms/' + id + '/verify', 'POST')
       await refresh()
-      toast(a.state === 'connected' ? site(id).name + ' 创作页可访问' : a.message)
+      toast(a.state === 'connected' ? site(id).name + ' 连接正常' : a.message)
     })
   const logout = (id: Platform) =>
     run(async () => {
-      if (!confirm('断开' + site(id).name + '？将移除本机保存的登录状态。')) return
+      if (!(await approve('断开' + site(id).name + '？将移除本机保存的登录状态。'))) return
       await api('platforms/' + id, 'DELETE')
       setDrafts(
         (ds) =>
@@ -221,39 +452,48 @@ function App() {
   const save = () =>
     run(async () => {
       await api('drafts', 'PUT', d)
+      savedDrafts.current[kind] = d
+      recovery.clear(kind)
       toast('已保存' + kinds[kind] + '草稿到本机')
     })
   const clear = () =>
     run(async () => {
-      if (!confirm('确定清空当前' + kinds[kind] + '及本地草稿？')) return
+      if (!(await approve('确定清空当前' + kinds[kind] + '及本地草稿？'))) return
       const empty = blank(kind)
       await api('drafts', 'PUT', empty)
-      update(empty)
+      recovery.clear(kind)
+      savedDrafts.current[kind] = empty
+      setDrafts((ds) => ({ ...ds, [kind]: empty }))
+      setVersions((v) => ({ ...v, [kind]: undefined }))
       setTags({ ...tags, [kind]: '' })
       toast('已清空')
     })
-  const upload = (files: FileList) =>
+  const upload = (files: FileList, asCover = false) =>
     run(async () => {
       const list = Array.from(files)
       if (!list.length) return
-      if ((video && list.length > 1) || (photo && list.length + d.media.length > 9))
-        throw Error(video ? '每次选择一个视频' : '最多上传 9 张图片')
-      if (list.some((f) => !(video ? /\.(mp4|mov)$/i : /\.(jpg|jpeg|png)$/i).test(f.name)))
+      if ((video && list.length > 1) || (photo && list.length + d.media.length > maxPhotos))
+        throw Error(video ? '每次选择一个视频' : '最多上传 ' + maxPhotos + ' 张图片')
+      if (list.some((f) => !(video && !asCover ? /\.(mp4|mov)$/i : /\.(jpg|jpeg|png)$/i).test(f.name)))
         throw Error('素材格式不匹配')
-      if (list.some((f) => f.size > (video ? 2048 : 20) * 1024 ** 2)) throw Error('素材超过大小限制')
+      if (photo && webSelected && list.some((f) => f.size > 16 * 1024 ** 2))
+        throw Error('YouTube 社区图片每张不能超过 16 MB')
+      if (list.some((f) => f.size > (video && !asCover ? 2048 : 20) * 1024 ** 2))
+        throw Error('素材超过大小限制')
       const ids = video ? [] : [...d.media]
       for (const file of list) {
         const body = new FormData()
         body.append('file', file)
-        const m = await api<Media>('media', 'POST', body)
+        const m = await uploadLocal<Media>('media', body, file.name, setProgress)
         ids.push(m.id)
         setMedia((prev) => [...prev, m])
-        update({ media: [...ids] })
+        update(asCover ? { cover: m.id } : { media: [...ids] })
       }
     })
   const publish = () =>
     run(async () => {
-      const errors = issues(d, accounts, media)
+      if (scheduled) return
+      const errors = issues(d, checkAccounts, media)
       if (errors.length) throw Error(errors[0])
       const json = Array.from(
         new Uint8Array(
@@ -263,10 +503,21 @@ function App() {
       const prior = JSON.parse(sessionStorage.getItem('submission') || 'null')
       const key = prior?.json === json ? prior.key : crypto.randomUUID()
       sessionStorage.setItem('submission', JSON.stringify({ json, key }))
-      const job = await api<Job>('jobs', 'POST', d, key)
+      const headers: Record<string, string> = {}
+      if (current?.id) headers['X-Revision-Id'] = current.id
+      let job: Job
+      try {
+        job = await api<Job>('jobs', 'POST', d, key, headers)
+      } catch (e) {
+        if (!(e as Error).message.startsWith('发现相同投稿')) throw e
+        if (!(await approve('同一账号已存在相同投稿。请先核实原作品，仍然确认需要重发吗？'))) return
+        job = await api<Job>('jobs', 'POST', d, key, { ...headers, 'X-Confirm-Repeat': 'yes' })
+      }
+      sessionStorage.removeItem('submission')
       setJobs((prev) => [job, ...prev.filter((j) => j.id !== job.id)])
+      filterHistory('')
       setPage(2)
-      toast('已加入发布队列，可在这里查看每个平台的进度')
+      toast(draftOnly ? '已加入队列，等待平台确认保存草稿' : '已加入发布队列')
       await refresh()
     })
   function toggle(id: Platform) {
@@ -274,443 +525,1094 @@ function App() {
   }
   const selectAll = () => update({ platforms: ready.every((p) => selected.includes(p)) ? [] : ready })
   function accountRow(id: Platform, manage = false) {
+    const viaBuffer = site(id).provider === 'buffer'
+    const webAccount =
+      viaBuffer && directState.data.connections.find((c) => c.network === id && !c.needsLogin)
+    const reconnectStudio = id === 'youtube' && linkedStudio?.needsLogin && !webAccount
+    const browserChannel =
+      id === 'youtube' &&
+      webReady &&
+      !manage &&
+      (!video || webSelected || account(id)?.state !== 'connected')
+    const states = manage || viaBuffer ? connectionStatus : loginStatus
     const a = account(id),
       state = a?.state ?? 'offline',
       on = state === 'connected',
       opening = state === 'opening',
       checked = selected.includes(id)
+    const labels = profiles.data.profiles
+      .filter((a) => a.platform === id && a.state === 'connected')
+      .map((a) => a.label)
     const info = (
       <>
         <Brand id={id} />
         <span className="name">
           {site(id).name}
-          {manage && (
-            <small>
-              {site(id)
-                .kinds.map((k) => kinds[k])
-                .join(' · ')}
-            </small>
+          {browserChannel && <small className="channel-name">{studio?.identity.label}</small>}
+          {id === 'x' && webAccount && (
+            <small className="channel-name">{webAccount.identity.label} · 直连</small>
           )}
+          {viaBuffer && on && !browserChannel && <small className="channel-name">{a?.message}</small>}
+          {!manage && modeFor(id, kind) === 'draft' && <span className="draft-note">仅存草稿</span>}
+          {!manage && (
+            <TargetCheck
+              entry={coverage.data?.items[id + '/' + kind]}
+              buffer={viaBuffer && !browserChannel}
+            />
+          )}
+          {manage && !!labels.length && <small className="profile-labels">{labels.join(' · ')}</small>}
         </span>
+        {manage && (
+          <small className="format-list">
+            {site(id).kinds.map((k, i) => (
+              <span key={k} className="cv-kind">
+                {i > 0 ? ' · ' : ''}
+                {kinds[k]}
+                {modeFor(id, k) === 'draft' ? ' · 仅存草稿' : ''}
+                <TargetCheck
+                  entry={coverage.data?.items[id + '/' + k]}
+                  buffer={viaBuffer && !(id === 'youtube' && k !== 'video')}
+                />
+              </span>
+            ))}
+          </small>
+        )}
       </>
     )
-    if (on && !manage)
+    const extra = profiles.data.profiles.some(
+      (p) => p.platform === id && !p.primary && p.state === 'connected',
+    )
+    if ((browserChannel || ((on || extra) && (id !== 'youtube' || video))) && !manage)
       return (
         <button
           type="button"
           key={id}
           className={'platform pick ' + (checked ? 'chosen' : '')}
           aria-pressed={checked}
+          disabled={busy || loading}
           onClick={() => toggle(id)}
         >
           {info}
           <span className="push ok">
-            {checked && d.variants?.[id] ? <span className="writer-pill">独立文案</span> : '已登录'}
+            {browserChannel ? (
+              staleChannel ? (
+                '重新勾选'
+              ) : (
+                '网页直连'
+              )
+            ) : checked && d.variants?.[id] ? (
+              <span className="writer-pill">独立文案</span>
+            ) : !on && extra ? (
+              '多账号'
+            ) : (
+              states[state]
+            )}
           </span>
           <span className="check">{checked && <Check size={14} />}</span>
         </button>
       )
     return (
-      <div key={id} className={'platform ' + (manage ? 'manage' : '')}>
+      <div key={id} className={'platform ' + (manage ? 'manage' : checked ? 'chosen' : '')}>
         {info}
-        <div className="push state">
-          <span className={'dot ' + state} />
-          {states[state]}
+        <div className={'push state' + (on || extra || webAccount ? ' ok' : '')}>
+          <span className={'dot ' + (webAccount || extra ? 'connected' : state)} />
+          {webAccount
+            ? '已登录'
+            : reconnectStudio && !on
+              ? '需重新登录'
+              : on && viaBuffer
+                ? 'Buffer 已连接'
+                : extra && !on
+                  ? '其他账号在线'
+                  : states[state]}
         </div>
-        {opening ? (
-          <LoaderCircle size={17} className="spin" />
-        ) : on ? (
-          <>
-            <button disabled={busy} className="link" onClick={() => verify(id)}>
-              检测登录
+        <div className="account-actions">
+          {viaBuffer &&
+            (reconnectStudio ? (
+              <DirectSignIn
+                p="youtube"
+                format={youtubeFormat(d)}
+                data={directState.data}
+                reload={directState.reload}
+                disabled={busy || !online}
+                onStart={() => openDirect('youtube')}
+              />
+            ) : webAccount || directState.error ? (
+              <button className="link" onClick={() => openDirect(id as Network)}>
+                直连投稿
+              </button>
+            ) : (
+              <DirectSignIn
+                p={id as Network}
+                format={id === 'youtube' ? youtubeFormat(d) : formats[id as Network][0]}
+                data={directState.data}
+                reload={directState.reload}
+                disabled={busy || !online}
+                onStart={() => openDirect(id as Network)}
+              />
+            ))}
+          {opening ? (
+            <LoaderCircle size={17} className="spin" />
+          ) : on ? (
+            <>
+              <button disabled={busy} className="link" onClick={() => verify(id)}>
+                检测连接
+              </button>
+              <button disabled={busy} className="link muted" onClick={() => logout(id)}>
+                <Unplug size={15} />
+                断开
+              </button>
+            </>
+          ) : !viaBuffer || (manage && id !== 'x') ? (
+            <button disabled={busy || !online} className="link login" onClick={() => login(id)}>
+              {viaBuffer ? (manage ? '连接 Buffer' : '连接') : '登录'}
+              <ArrowUpRight size={14} />
             </button>
-            <button disabled={busy} className="link muted" onClick={() => logout(id)}>
-              <Unplug size={15} />
-              断开
+          ) : null}
+          {!manage && viaBuffer && !checked && (id !== 'youtube' || video) && (
+            <button className="link" disabled={busy || loading} onClick={() => toggle(id)}>
+              选用写稿
             </button>
-          </>
-        ) : (
-          <button disabled={busy || !online} className="link login" onClick={() => login(id)}>
-            去登录
-            <ArrowUpRight size={14} />
-          </button>
-        )}
-        {!manage && checked && (
-          <button className="link" onClick={() => toggle(id)}>
-            移除选择
-          </button>
-        )}
-        {a?.message && !opening && <small className="reason">{a.message}</small>}
+          )}
+          {!manage && checked && (
+            <button className="link" onClick={() => toggle(id)}>
+              移除选择
+            </button>
+          )}
+        </div>
+        {a?.message && !opening && !on && <small className="reason">{a.message}</small>}
       </div>
     )
   }
 
   return (
     <>
-      <header>
-        <div className="bar">
-          <button className="logo" onClick={() => setPage(0)}>
-            <img src="/logo.svg" alt="" />
-            Easy GEO
-          </button>
-          <nav>
-            {sections.map(([text, Icon], i) => (
-              <button key={i} className={page === i ? 'current' : ''} onClick={() => setPage(i)}>
-                <Icon size={17} />
-                {text}
-              </button>
-            ))}
-          </nav>
-          <div className="extras">
-            <span className="service">
-              <i className={'dot ' + (online ? 'connected' : 'expired')} />
-              {online ? '本地服务在线' : '服务未连接'}
-            </span>
-            <button className="docs" onClick={() => setDocs(true)}>
-              <Terminal size={17} />
-              AI / API
+      <header
+        className="rail"
+        onClickCapture={(e) => {
+          const target = (e.target as Element).closest('button')
+          if (target && document.querySelector('#workflow > .flow-page,.decision')) {
+            e.stopPropagation()
+            leaveView(() => target.click())
+          }
+        }}
+      >
+        <button className="logo" onClick={() => setPage(0)}>
+          <img src="/logo.svg" alt="" />
+          <span>Easy GEO</span>
+        </button>
+        <nav aria-label="主导航">
+          {sections.map(([text, Icon], i) => (
+            <button key={text} aria-current={page === i ? 'page' : undefined} onClick={() => setPage(i)}>
+              <Icon size={17} />
+              <span>{text}</span>
             </button>
+          ))}
+          <button className="direct-nav" aria-pressed={!!direct} onClick={() => openDirect('youtube')}>
+            <Globe2 size={17} />
+            <span>海外直连</span>
+          </button>
+        </nav>
+        <div className="rail-tools">
+          <button
+            aria-pressed={page === supportPage || page === requirementsPage}
+            onClick={() => setPage(supportPage)}
+          >
+            <ListChecks size={16} />
+            支持与验收
+          </button>
+          <button onClick={() => setDocs(true)}>
+            <Terminal size={16} />
+            AI / API
+          </button>
+        </div>
+        <div className="service">
+          <span className="service-symbol">
+            <Monitor size={18} />
+            <i className={'dot ' + (online ? 'connected' : 'expired')} />
+          </span>
+          <div>
+            {online ? '本地服务在线' : '服务未连接'}
+            <small>
+              {available.length} 个平台 · 已连接 {connectedCount} 个
+            </small>
           </div>
         </div>
       </header>
-      <main>
-        <div className="heading">
-          <div>
-            <h1>{['新建发布', '平台账号', '发布记录'][page]}</h1>
-            <p>
-              {page === 0
-                ? '编辑一次内容，发布到多个平台。'
-                : page === 1
-                  ? '在平台官方窗口登录，登录状态加密保存在这台电脑上。'
-                  : '按平台查看进度。只有确认未提交的任务可以单独重试。'}
-            </p>
+      <main className={'workbench page-' + page}>
+        {!direct && <EditorReviews items={directState.data.editors} refresh={directState.reload} />}
+        {previewInstance && (
+          <div className="ws-preview-notice">
+            <b>独立环境</b>数据单独保存，发布将实际提交。
+          </div>
+        )}
+        {online && verification && (
+          <div className="registry-warning verification" role="alert">
+            <ShieldCheck size={20} />
+            <div>
+              <strong>{site(verification.platform).name}等待本人扫码</strong>
+              <div>{verification.message}</div>
+              {verification.platform === 'douyin' && <Verification />}
+            </div>
+          </div>
+        )}
+        {online && available.length < catalog.length && (
+          <p role="status" className="registry-warning">
+            当前服务仅提供 {available.length} / {catalog.length} 个平台
+          </p>
+        )}
+        <div className="heading" id="send-actions">
+          <div className="page-title">
+            <h1>
+              {page === requirementsPage
+                ? '投稿参数'
+                : page === supportPage
+                  ? '支持与验收'
+                  : sections[page][0]}
+            </h1>
+            {page === 0 && (
+              <small role="status">
+                {recovery.messages[kind] ||
+                  (loading ? '读取草稿中…' : current ? '已载入内容库稿件' : '本机草稿')}
+              </small>
+            )}
           </div>
           {page === 0 ? (
-            <div className="actions">
-              <button className="secondary subtle" disabled={busy || loading} onClick={clear}>
-                <Trash2 />
-                清空
-              </button>
-              <button className="secondary" disabled={busy || loading} onClick={save}>
-                <Save />
-                保存草稿
-              </button>
-            </div>
-          ) : (
-            <button
-              className="secondary"
-              onClick={() =>
-                run(async () => {
-                  await refresh()
-                  toast('已更新')
-                })
-              }
-            >
-              <RefreshCw />
-              刷新
-            </button>
-          )}
-        </div>
-        {page === 0 && (
-          <div className="layout">
-            <section className="card compose">
-              <div className="types">
+            <>
+              <div className="types" role="group" aria-label="内容类型">
                 {(Object.keys(tabs) as Kind[]).map((k) => {
                   const Icon = tabs[k]
                   return (
                     <button
                       key={k}
-                      className={k === kind ? 'selected' : ''}
+                      aria-pressed={k === kind}
                       onClick={() => changeKind(k)}
                       disabled={busy}
                     >
-                      <Icon size={19} />
+                      <Icon size={16} />
                       {kinds[k]}
                     </button>
                   )
                 })}
               </div>
-              <fieldset disabled={busy || loading}>
-                {independent.length > 0 && (
-                  <button className="writer-notice" onClick={() => setWriting(true)}>
-                    <Sparkles size={17} />
-                    {independent.length} 个平台使用独立文案 · 查看和编辑
-                    <small>共用稿的修改只影响各平台尚未单独填写的字段。</small>
+              <div className="actions publish">
+                <button className="secondary" disabled={busy || loading} onClick={save}>
+                  <Save size={15} />
+                  保存草稿
+                </button>
+                <button
+                  className="primary"
+                  disabled={
+                    !selected.length ||
+                    busy ||
+                    loading ||
+                    !online ||
+                    staleChannel ||
+                    (webSelected && directState.data.backgroundOnly) ||
+                    (selected.includes('youtube') && !video && !webSelected) ||
+                    bufferTargets.some(
+                      (t) => account(t.id)?.state !== 'connected' && !multiple.includes(t.id),
+                    )
+                  }
+                  onClick={
+                    scheduled ? () => openBatch() : chooseTargets ? () => openBatch(true) : publish
+                  }
+                >
+                  {busy && <LoaderCircle className="spin" size={15} />}
+                  {scheduled
+                    ? '设置定时发布'
+                    : chooseTargets
+                      ? '选择发布账号'
+                      : webSelected && selected.length === 1
+                        ? '后台填稿到 YouTube'
+                        : draftOnly
+                          ? '保存到平台草稿箱'
+                          : draftTargets.length
+                            ? '提交到 ' + selected.length + ' 个平台'
+                            : '发布' + (selected.length ? '到 ' + selected.length + ' 个平台' : '')}
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="actions">
+                {(page === supportPage || page === requirementsPage) && (
+                  <button
+                    className="secondary"
+                    onClick={() => setPage(page === supportPage ? requirementsPage : supportPage)}
+                  >
+                    <ListChecks size={16} />
+                    {page === supportPage ? '投稿参数' : '查看验收'}
                   </button>
                 )}
-                {(video || photo) && (
+                {page === 1 && (
                   <>
-                    <input
-                      type="file"
-                      hidden
-                      ref={input}
-                      multiple={photo}
-                      accept={video ? '.mp4,.mov' : '.jpg,.jpeg,.png'}
-                      onChange={(e: ChangeEvent<HTMLInputElement>) => {
-                        if (e.target.files) void upload(e.target.files)
-                        e.target.value = ''
-                      }}
-                    />
-                    {d.media.length < (video ? 1 : 9) && (
-                      <button
-                        className={'drop ' + (drag ? 'over' : '') + (d.media.length ? ' compact' : '')}
-                        onClick={() => input.current?.click()}
-                        onDragOver={(e) => {
-                          e.preventDefault()
-                          setDrag(true)
-                        }}
-                        onDragLeave={() => setDrag(false)}
-                        onDrop={(e) => {
-                          e.preventDefault()
-                          setDrag(false)
-                          void upload(e.dataTransfer.files)
-                        }}
-                      >
-                        <span className="cloud">
-                          <CloudUpload size={29} strokeWidth={1.8} />
-                        </span>
-                        <strong>
-                          <em>点击上传{video ? '视频' : '图片'}</em> 或拖拽文件到这里
-                        </strong>
-                        <small>
-                          {video
-                            ? '支持 MP4、MOV 格式，单个文件不超过 2 GB'
-                            : '支持 JPG、PNG 格式，最多 9 张，每张不超过 20 MB'}
-                        </small>
-                      </button>
-                    )}
-                    {d.media.map((id) => {
-                      const m = media.find((x) => x.id === id)
-                      return (
-                        <div className="file" key={id}>
-                          {video ? <FileVideo /> : <FileImage />}
-                          <span>{m?.name ?? '素材不可用'}</span>
-                          <small>{m && sizes(m.size)}</small>
-                          <button
-                            title="移除"
-                            onClick={() => update({ media: d.media.filter((x) => x !== id) })}
-                          >
-                            <X size={16} />
-                          </button>
-                        </div>
-                      )
-                    })}
+                    <button className="primary" onClick={() => pop('profiles')}>
+                      <UsersRound size={16} />
+                      多账号与分组
+                    </button>
                   </>
                 )}
+                {page === 2 && (
+                  <button className="secondary" onClick={() => openDirect('youtube')}>
+                    海外直连记录
+                  </button>
+                )}
+                {page === 3 && (
+                  <button className="primary" onClick={() => pop('save')}>
+                    <FolderPlus size={16} />
+                    从工作台存入
+                  </button>
+                )}
+                {page === 4 && (
+                  <button
+                    className="primary"
+                    onClick={() => {
+                      if (webSelected) toast('YouTube 网页稿件请在工作台内确认发布或设置时间')
+                      else if (selected.length) pop('batch')
+                      else {
+                        setPage(0)
+                        setScheduled(true)
+                        toast('请先选择发布账号并编辑稿件')
+                      }
+                    }}
+                  >
+                    <CalendarDays size={16} />
+                    新建定时任务
+                  </button>
+                )}
+                <button
+                  className="secondary refresh-action"
+                  aria-label="刷新"
+                  title="刷新"
+                  onClick={() =>
+                    run(async () => {
+                      await refresh()
+                      await coverage.reload()
+                      bump((n) => n + 1)
+                      toast('已更新')
+                    })
+                  }
+                >
+                  <RefreshCw size={15} />
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+        {page === 0 && (
+          <>
+            <Restore
+              kind={kind}
+              rows={recovery.recoveries.data}
+              reload={recovery.recoveries.reload}
+              restore={async (s, base) => {
+                if (unsaved(kind) && !(await approve('替换当前未保存的编辑内容？'))) return
+                setDrafts((v) => ({ ...v, [kind]: s.content }))
+                setVersions((v) => ({ ...v, [kind]: base }))
+                setTags((v) => ({ ...v, [kind]: s.content.tags.join('，') }))
+                setMedia((ms) => [...ms, ...s.media.filter((m) => !ms.some((o) => o.id === m.id))])
+                toast('已恢复到编辑器，原记录保留至手动清理')
+              }}
+            />
+          </>
+        )}
+        {page === 0 && (
+          <div className="layout">
+            <section className="card compose" id="compose-content">
+              {progress && <UploadProgress {...progress} />}
+              <fieldset disabled={busy || loading}>
+                <button
+                  type="button"
+                  className="ws-jump"
+                  onClick={() =>
+                    document.getElementById('publish-targets')?.scrollIntoView({ block: 'start' })
+                  }
+                >
+                  <span>选择平台与排期</span>
+                  <span>
+                    {selected.length
+                      ? '已选 ' + selected.length + ' 个平台'
+                      : '共 ' + filtered.length + ' 个平台'}{' '}
+                    ↓
+                  </span>
+                </button>
+                {(article || photo) && (
+                  <MarkdownImport
+                    key={kind}
+                    draft={d}
+                    apply={(patch, items) => {
+                      setMedia((ms) => [...ms, ...items.filter((i) => !ms.some((m) => m.id === i.id))])
+                      update(patch)
+                      toast('已导入正文，转存 ' + items.length + ' 张本地图片')
+                    }}
+                  />
+                )}
                 {kind !== 'post' && (
-                  <label>
+                  <label className="editor-title">
                     {video ? '视频标题' : photo ? '图文标题' : '文章标题'}
-                    {(!selected.length || sharedTitle.length > 0) && <b>*</b>}
+                    {(!selected.length ||
+                      sharedTitle.some((id) =>
+                        specs
+                          .find((s) => s.id === id)
+                          ?.fields.some((f) => f.key === 'title' && f.required),
+                      )) && <b>*</b>}
                     <div className="input">
                       <input
                         value={d.title}
-                        placeholder="输入一个清晰、有吸引力的标题"
+                        placeholder="输入标题"
                         maxLength={100}
                         onChange={(e) => update({ title: e.target.value })}
                       />
-                      <small>
-                        {Array.from(d.title).length} /{' '}
-                        {sharedTitle.includes('xiaohongshu')
-                          ? 20
-                          : sharedTitle.includes('douyin')
-                            ? 30
-                            : video && sharedTitle.includes('bilibili')
-                              ? 80
-                              : 100}
+                      <small className={Array.from(d.title).length > maxTitle ? 'warn' : ''}>
+                        {Array.from(d.title).length} / {maxTitle}
                       </small>
+                    </div>
+                    {specs.map((s) => {
+                      const title = s.fields.find((f) => f.key === 'title')
+                      return title?.min && sharedTitle.includes(s.id) ? (
+                        <p key={s.id} className="platform-hint">
+                          {s.name}
+                          {title.label} · {title.min}–{title.max} 字
+                        </p>
+                      ) : null
+                    })}
+                  </label>
+                )}
+                {(video || photo) && (
+                  <>
+                    <div className="section-title media-label">
+                      <span>
+                        {video ? '视频素材' : '图文素材 · ' + d.media.length + ' / ' + maxPhotos + ' 张'}
+                      </span>
+                      <button className="link" onClick={() => pop('assets')}>
+                        <ImagePlus size={14} />
+                        素材与排版
+                      </button>
+                    </div>
+                    <div className={photo && d.media.length ? 'thumb-grid' : 'uploads'}>
+                      <input
+                        type="file"
+                        hidden
+                        ref={input}
+                        multiple={photo}
+                        accept={video ? '.mp4,.mov' : '.jpg,.jpeg,.png'}
+                        onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                          if (e.target.files) void upload(e.target.files)
+                          e.target.value = ''
+                        }}
+                      />
+                      {d.media.length < (video ? 1 : maxPhotos) && (
+                        <button
+                          aria-label={video ? '上传视频' : '上传图片'}
+                          className={'drop ' + (drag ? 'over' : '') + (d.media.length ? ' compact' : '')}
+                          onClick={() => input.current?.click()}
+                          onDragOver={(e) => {
+                            e.preventDefault()
+                            setDrag(true)
+                          }}
+                          onDragLeave={() => setDrag(false)}
+                          onDrop={(e) => {
+                            e.preventDefault()
+                            setDrag(false)
+                            void upload(e.dataTransfer.files)
+                          }}
+                        >
+                          <span className="cloud">
+                            <CloudUpload size={29} strokeWidth={1.8} />
+                          </span>
+                          <strong>
+                            <em>上传{video ? '视频' : '图片'}</em>
+                          </strong>
+                          <small>
+                            {video
+                              ? 'MP4、MOV · 最大 ' + (bufferTargets.length ? 1 : 2) + ' GB'
+                              : webSelected
+                                ? 'JPG、PNG · 最多 10 张 · 每张最大 16 MB'
+                                : 'JPG、PNG · 最多 9 张 · 每张最大 20 MB'}
+                          </small>
+                        </button>
+                      )}
+                      {d.media.map((id, index) => {
+                        const m = media.find((x) => x.id === id)
+                        return (
+                          <div
+                            className={photo ? 'file thumb' : 'file'}
+                            key={id}
+                            title={m?.name}
+                            draggable={photo}
+                            onDragStart={(e) => {
+                              movePhoto(index)
+                              e.dataTransfer.effectAllowed = 'move'
+                            }}
+                            onDragEnd={() => movePhoto(undefined)}
+                            onDragOver={(e) => {
+                              if (dragged !== undefined) e.preventDefault()
+                            }}
+                            onDrop={(e) => {
+                              if (dragged !== undefined) {
+                                e.preventDefault()
+                                reorder(dragged, index)
+                                movePhoto(undefined)
+                              }
+                            }}
+                          >
+                            {photo && m ? (
+                              <>
+                                <Photo id={id} />
+                                {index === 0 && <small className="cover-label">封面</small>}
+                              </>
+                            ) : (
+                              <>
+                                {video ? <FileVideo /> : <FileImage />}
+                                <span>{m?.name ?? '素材不可用'}</span>
+                                <small>{m && sizes(m.size)}</small>
+                              </>
+                            )}
+                            <div className="file-buttons">
+                              {photo && d.media.length > 1 && (
+                                <>
+                                  <button
+                                    title="前移"
+                                    disabled={!index}
+                                    onClick={() => reorder(index, index - 1)}
+                                  >
+                                    ←
+                                  </button>
+                                  <button
+                                    title="后移"
+                                    disabled={index === d.media.length - 1}
+                                    onClick={() => reorder(index, index + 1)}
+                                  >
+                                    →
+                                  </button>
+                                </>
+                              )}
+                              <button
+                                title="移除"
+                                onClick={() => update({ media: d.media.filter((_, i) => i !== index) })}
+                              >
+                                <X size={14} />
+                              </button>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </>
+                )}
+                {needsCover.length > 0 && (
+                  <div className="cover-slot">
+                    <label htmlFor="cover">
+                      {needsCover.map((s) => s.name).join('、')}横版封面<b>*</b>
+                    </label>
+                    <input
+                      hidden
+                      id="cover"
+                      type="file"
+                      accept=".png,.jpg,.jpeg"
+                      onChange={(e) => {
+                        if (e.target.files) void upload(e.target.files, true)
+                        e.target.value = ''
+                      }}
+                    />
+                    <button
+                      className="secondary"
+                      onClick={() => document.getElementById('cover')?.click()}
+                    >
+                      {cover ? '更换封面' : '上传封面'}
+                    </button>
+                    <small>{cover ? cover.name : '横版 JPG、PNG · 最大 20 MB'}</small>
+                  </div>
+                )}
+                {(!selected.length || specs.some((s) => s.fields.some((f) => f.key === 'body'))) && (
+                  <label>
+                    {video ? '视频描述' : article ? '文章正文' : photo ? '图文正文' : '动态内容'}
+                    {(!selected.length
+                      ? !video
+                      : specs.some((s) => s.fields.some((f) => f.key === 'body' && f.required))) &&
+                      (!selected.length ||
+                        selected.some((id) => d.variants?.[id]?.body === undefined)) && <b>*</b>}
+                    <div className="input body">
+                      <textarea
+                        className={article || kind === 'post' ? 'long' : ''}
+                        value={d.body}
+                        maxLength={100000}
+                        placeholder={
+                          video ? '输入视频描述' : kind === 'post' ? '输入动态内容' : '输入正文'
+                        }
+                        onChange={(e) => update({ body: e.target.value })}
+                      />
+                      <small>{Array.from(d.body).length} 字</small>
                     </div>
                   </label>
                 )}
-                <label>
-                  {video ? '视频描述' : article ? '文章正文' : photo ? '图文正文' : '动态内容'}
-                  {!video &&
-                    (!selected.length ||
-                      selected.some((id) => d.variants?.[id]?.body === undefined)) && <b>*</b>}
-                  <div className="input body">
-                    <textarea
-                      className={article || kind === 'post' ? 'long' : ''}
-                      value={d.body}
-                      maxLength={100000}
-                      placeholder={
-                        video
-                          ? '介绍一下视频内容…'
-                          : article
-                            ? '输入文章正文，CSDN 和掘金可使用 Markdown…'
-                            : '分享你的想法…'
-                      }
-                      onChange={(e) => update({ body: e.target.value })}
-                    />
-                    <small>{Array.from(d.body).length} 字</small>
-                  </div>
-                </label>
-                <label>
-                  {article ? '文章标签' : '话题标签'}
-                  <div className="input">
-                    <Hash size={16} />
-                    <input
-                      placeholder={'多个标签用逗号分隔，最多 ' + maxTags + ' 个'}
-                      value={tagText}
-                      onChange={(e) => {
-                        const val = e.target.value
-                        setTags({ ...tags, [kind]: val })
-                        update({
-                          tags: val
-                            .split(/[,，]/)
-                            .map((t) => t.trim().replace(/^#/, ''))
-                            .filter(Boolean),
-                        })
-                      }}
-                    />
-                    <small>
-                      {d.tags.length} / {maxTags}
-                    </small>
-                  </div>
-                </label>
-                {selected.includes('juejin') && (
-                  <label>
-                    掘金分类
-                    <select
-                      value={resolved(d, 'juejin').category}
-                      onChange={(e) => update(setCategory(d, 'juejin', e.target.value))}
-                    >
-                      <option value="">请选择分类</option>
-                      {categories.map((c) => (
-                        <option key={c}>{c}</option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-                {video && selected.includes('bilibili') && (
-                  <>
-                    <label>
-                      B 站创作声明<b>*</b>
-                      <select
-                        value={d.biliDeclaration ?? ''}
-                        onChange={(e) => update({ biliDeclaration: e.target.value })}
-                      >
-                        <option value="">请按视频实际情况选择</option>
-                        {biliDeclarations.map((x) => (
-                          <option key={x}>{x}</option>
+                {(!selected.length || specs.some((s) => s.fields.some((f) => f.key === 'tags'))) && (
+                  <div className="topics">
+                    {d.tags.length > 0 && !tagsOpen ? (
+                      <>
+                        {d.tags.map((tag, i) => (
+                          <span key={i}>
+                            #{tag}
+                            <button
+                              aria-label={'移除标签 ' + tag}
+                              onClick={() => {
+                                const rest = d.tags.filter((_, j) => j !== i)
+                                setTags({ ...tags, [kind]: rest.join('，') })
+                                update({ tags: rest })
+                              }}
+                            >
+                              <X size={13} />
+                            </button>
+                          </span>
                         ))}
-                      </select>
-                    </label>
-                    <label>
-                      B 站分区
-                      <select
-                        value={resolved(d, 'bilibili').biliCategory ?? ''}
-                        onChange={(e) => update(setCategory(d, 'bilibili', e.target.value))}
-                      >
-                        <option value="">使用平台推荐分区</option>
-                        {biliCategories.map((x) => (
-                          <option key={x}>{x}</option>
-                        ))}
-                      </select>
-                    </label>
-                  </>
+                        <button className="link" onClick={() => editTags(true)}>
+                          ＋ {article ? '编辑标签' : '添加话题'}
+                        </button>
+                      </>
+                    ) : (
+                      <label>
+                        <div className="input">
+                          <Hash size={15} />
+                          <input
+                            aria-label={article ? '文章标签' : '话题标签'}
+                            autoFocus={tagsOpen}
+                            onFocus={() => editTags(true)}
+                            onBlur={() => editTags(false)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur()
+                            }}
+                            placeholder={'多个标签用逗号分隔，最多 ' + maxTags + ' 个'}
+                            value={tagText}
+                            onChange={(e) => {
+                              const val = e.target.value
+                              setTags({ ...tags, [kind]: val })
+                              update({
+                                tags: val
+                                  .split(/[,，]/)
+                                  .map((t) => t.trim().replace(/^#/, ''))
+                                  .filter(Boolean),
+                              })
+                            }}
+                          />
+                          <small className={d.tags.length > maxTags ? 'warn' : ''}>
+                            {d.tags.length} / {maxTags}
+                          </small>
+                        </div>
+                      </label>
+                    )}
+                  </div>
                 )}
-                {selected.includes('csdn') && (
-                  <label className="rights">
-                    <input
-                      type="checkbox"
-                      checked={d.original}
-                      onChange={(e) => update({ original: e.target.checked })}
-                    />
-                    我确认此内容为本人原创，已填写投稿标签
-                  </label>
+                {specs
+                  .filter((s) => !s.fields.some((f) => f.key === 'body'))
+                  .map((s) => (
+                    <p className="platform-hint" key={s.id}>
+                      {s.name} · 仅提交标题
+                    </p>
+                  ))}
+                {specs.flatMap(({ id, fields }) =>
+                  fields.map((f) => {
+                    const key = f.key
+                    const label = f.formLabel ?? f.label
+                    if (f.type === 'boolean' && f.owner === 'user')
+                      return (
+                        <label className="rights" key={id + key}>
+                          <input
+                            type="checkbox"
+                            checked={!!resolved(d, id)[key]}
+                            onChange={(e) => update({ [key]: e.target.checked })}
+                          />
+                          {label}
+                        </label>
+                      )
+                    if (f.type !== 'choice') return null
+                    return (
+                      <label key={id + key}>
+                        {label}
+                        {f.required && <b>*</b>}
+                        <select
+                          value={String(resolved(d, id)[key] ?? '')}
+                          onChange={(e) => {
+                            const value = e.target.value
+                            update(
+                              key === 'biliCategory' || key === 'category'
+                                ? setCategory(d, id, key, value)
+                                : { [key]: value },
+                            )
+                          }}
+                        >
+                          {f.defaultValue === undefined && (
+                            <option value="">{f.placeholder ?? '请选择' + f.label}</option>
+                          )}
+                          {f.choices?.map((x) => (
+                            <option key={x}>{x}</option>
+                          ))}
+                        </select>
+                      </label>
+                    )
+                  }),
                 )}
-              </fieldset>
-            </section>
-            <aside>
-              <section className="card targets">
-                <div className="section-title">
-                  <h2>
-                    发布平台 <span>{selected.length}</span>
-                  </h2>
+                <div className="rewrite-box">
                   <button
-                    title="刷新账号"
+                    className="primary"
                     onClick={() =>
-                      run(async () => {
-                        await refresh()
-                        toast('已刷新账号列表')
-                      })
+                      selected.length ? setWriting(selected[0]) : toast('请先选择要写稿的平台')
                     }
                   >
-                    <RefreshCw size={16} />
+                    <Sparkles size={16} />
+                    AI 分平台写稿
+                  </button>
+                  {independent.length > 0 && <small>{independent.length} 个平台使用独立文案</small>}
+                </div>
+                <div className="ws-tools">
+                  <button onClick={() => pop('save')}>
+                    <FolderPlus size={15} />
+                    {current ? '保存新版本' : '存入内容库'}
+                  </button>
+                  {article && (
+                    <button onClick={() => pop('assets')}>
+                      <ImagePlus size={15} />
+                      素材与排版
+                    </button>
+                  )}
+                  <button
+                    onClick={() => openDirect(networks.find((p) => selected.includes(p)) ?? 'youtube')}
+                  >
+                    <ArrowUpRight size={15} />
+                    转到海外直连
+                  </button>
+                  <button onClick={clear}>
+                    <Trash2 size={14} />
+                    清空
+                  </button>
+                  {current && (
+                    <small>
+                      稿件 {current.doc.slice(0, 8)} · 版本 {current.id.slice(0, 8)}
+                    </small>
+                  )}
+                </div>
+              </fieldset>
+            </section>
+            <aside className="account-column" aria-label="目标账号与发布时间">
+              <section className="card targets" id="publish-targets">
+                <div className="section-title">
+                  <h2>发布账号</h2>
+                  <button
+                    className="ws-back-editor"
+                    onClick={() => document.getElementById('send-actions')?.scrollIntoView()}
+                  >
+                    返回编辑 ↑
+                  </button>
+                  <button
+                    className="link"
+                    title="刷新账号"
+                    aria-label="刷新账号"
+                    onClick={() => run(refresh)}
+                  >
+                    <RefreshCw size={14} />
                   </button>
                 </div>
                 <div className="select">
                   <span>
-                    可发布{kinds[kind]}的 {filtered.length} 个平台
+                    已选 {selected.length} / {filtered.length} 个平台
                   </span>
-                  <button disabled={!ready.length} onClick={selectAll}>
+                  <button
+                    className="link"
+                    disabled={busy || loading || !ready.length}
+                    onClick={selectAll}
+                  >
                     {ready.length && ready.every((p) => selected.includes(p))
                       ? '取消全选'
                       : '全选已登录'}
                   </button>
                 </div>
-                <div className="rows">{filtered.map((p) => accountRow(p.id))}</div>
-                <button
-                  className="writer-open"
-                  disabled={busy || loading}
-                  onClick={() => (selected.length ? setWriting(true) : toast('请先选择要写稿的平台'))}
-                >
-                  <Sparkles size={17} />
-                  AI 分平台写稿
-                </button>
-                <div className="security">
-                  <ShieldCheck size={16} />
-                  登录状态在本机加密保存，过期后需重新登录
-                </div>
-                <div className="publish">
-                  <button
-                    className="primary"
-                    disabled={!selected.length || busy || loading || !online}
-                    onClick={publish}
-                  >
-                    {busy ? <LoaderCircle className="spin" /> : <Send size={18} />}一键发布
-                    {selected.length ? '到 ' + selected.length + ' 个平台' : ''}
+                <PlatformRows platforms={orderedPlatforms} render={accountRow} />
+                {!!multiple.length && (
+                  <div className="multi-note">
+                    <b>{multiple.map((id) => site(id).name).join('、')} · 多账号</b>
+                    {webSelected
+                      ? '当前使用默认账号。其他账号请与 YouTube 网页频道分开提交。'
+                      : '下一步可逐个选择账号，或按分组提交。'}
+                    {!webSelected && (
+                      <button className="link" onClick={() => openBatch(!scheduled)}>
+                        选择账号与分组 <ChevronRight size={14} />
+                      </button>
+                    )}
+                  </div>
+                )}
+                <div className="account-footer">
+                  <button className="link" onClick={() => setPage(1)}>
+                    管理全部账号
+                    <ChevronRight size={13} />
                   </button>
-                  <small>将直接提交到所选平台，公开时间取决于审核</small>
+                  <a
+                    className="link"
+                    href={'#requirements/' + (selected[0] ?? filtered[0]?.id ?? 'douyin')}
+                  >
+                    投稿参数
+                  </a>
+                  <button className="link" onClick={() => setPage(supportPage)}>
+                    查看验收
+                  </button>
                 </div>
+                {!!draftTargets.length && (
+                  <p className="delivery-note">
+                    {draftTargets.map((s) => s.name).join('、')}仅存草稿
+                    {!draftOnly &&
+                      '，其余 ' + (selected.length - draftTargets.length) + ' 个平台直接投稿'}
+                  </p>
+                )}
+                {webSelected && (
+                  <p className="delivery-note">
+                    {directState.data.backgroundOnly
+                      ? '已开启仅自动提交，YouTube 网页频道需要页内确认，请在平台账号页调整设置。'
+                      : staleChannel
+                        ? '网页频道已更换或断开，请移除 YouTube 后重新选择。'
+                        : '系统会在后台上传并填稿。请在工作台的「待你确认」里核对内容、可见范围和声明，再确认发布。'}
+                  </p>
+                )}
+                {studio &&
+                  selected.includes('youtube') &&
+                  (channels.length > 1 || (video && account('youtube')?.state === 'connected')) && (
+                    <label>
+                      YouTube 投稿方式
+                      <select
+                        value={webSelected ? d.youtubeWeb : 'buffer'}
+                        onChange={(e) =>
+                          update({
+                            youtubeWeb: e.target.value === 'buffer' ? undefined : e.target.value,
+                          })
+                        }
+                      >
+                        {staleChannel && (
+                          <option value={d.youtubeWeb} disabled>
+                            原频道已失效
+                          </option>
+                        )}
+                        {channels
+                          .filter((c) => !c.needsLogin)
+                          .map((c) => (
+                            <option key={c.generation} value={c.generation}>
+                              网页直连 · {c.identity.label}
+                            </option>
+                          ))}
+                        {video && account('youtube')?.state === 'connected' && (
+                          <option value="buffer">Buffer · {account('youtube')?.message}</option>
+                        )}
+                      </select>
+                    </label>
+                  )}
+                {bufferTargets.length > 0 && (
+                  <p className="delivery-note">
+                    {bufferTargets.map((p) => p.name).join('、')} 将通过 Buffer 发送文案和素材
+                  </p>
+                )}
               </section>
-              <button className="connect" onClick={() => setPage(1)}>
-                <span>
-                  <Layers3 size={19} />
-                </span>
-                <div>
-                  管理全部账号
-                  <small>
-                    已登录 {accounts.filter((x) => x.state === 'connected').length} / {catalog.length}{' '}
-                    个平台
-                  </small>
-                </div>
-                <ChevronRight size={17} />
-              </button>
+              <section className="card timing">
+                <h2>发布时间</h2>
+                {webSelected && <small>YouTube 网页投稿需要页内确认，仅支持立即填稿。</small>}
+                <label>
+                  <input
+                    name="when"
+                    type="radio"
+                    checked={!scheduled}
+                    onChange={() => setScheduled(false)}
+                  />
+                  立即发布
+                </label>
+                <label>
+                  <input
+                    name="when"
+                    type="radio"
+                    checked={scheduled}
+                    disabled={webSelected}
+                    onChange={() => setScheduled(true)}
+                  />
+                  定时发布
+                </label>
+                <button
+                  className="link"
+                  disabled={busy || loading || !selected.length || webSelected}
+                  onClick={() => pop('batch')}
+                >
+                  <CalendarDays size={15} />
+                  多账号与排期
+                  <ChevronRight size={14} />
+                </button>
+              </section>
+            </aside>
+            <aside className="review-column" aria-label="预览与核对">
+              <PublishPreview
+                key={kind}
+                draft={d}
+                videoInfo={
+                  clip
+                    ? [clip.name.split('.').pop()?.toUpperCase(), sizes(clip.size)].join(' · ')
+                    : undefined
+                }
+                disabled={busy || loading}
+                edit={setWriting}
+              />
+              <Guide
+                d={d}
+                accounts={checkAccounts}
+                media={media}
+                plan={() =>
+                  webSelected ? document.getElementById('send-actions')?.scrollIntoView() : pop('batch')
+                }
+              />
             </aside>
           </div>
         )}
+        {page === 3 && (
+          <Library assets={() => pop('assets')} key={epoch} open={loadRevision} receipt={inspect} />
+        )}
+        {page === 4 && <Calendar key={epoch} receipt={inspect} initialList={calendarList} />}
+        {page === requirementsPage && <Requirements initial={requirements} direct={directState.data} />}
+        {page === supportPage && (
+          <>
+            {coverage.error}
+            {coverage.data?.warning && (
+              <div className="registry-warning" role="status">
+                {coverage.data.warning}
+              </div>
+            )}
+            {(!coverage.error || coverage.data) && (
+              <Support
+                platforms={available}
+                accounts={accounts}
+                extra={profiles.data.profiles
+                  .filter((p) => !p.primary && p.state === 'connected')
+                  .map((p) => p.platform)}
+                direct={directState.data}
+                data={coverage.data?.items ?? null}
+                receipt={inspect}
+              />
+            )}
+          </>
+        )}
         {page === 1 && (
-          <section className="accounts">{catalog.map((p) => accountRow(p.id, true))}</section>
+          <section className="card background-preference">
+            <div>
+              <h2>后台上传 · 仅自动提交</h2>
+              <small>
+                {directState.data.backgroundLocked ? '部署配置已锁定。' : ''}
+                只有登录会打开浏览器。上传、核对和发布都在后台运行。开启此开关后，需在工作台手动确认的投稿会在上传前停止。
+              </small>
+            </div>
+            <button
+              className="secondary"
+              role="switch"
+              aria-label="仅自动提交"
+              aria-checked={!!directState.data.backgroundOnly}
+              disabled={busy || !directState.data.instance || directState.data.backgroundLocked}
+              onClick={() =>
+                run(async () => {
+                  await api('direct/preferences', 'PUT', {
+                    background: !directState.data.backgroundOnly,
+                  })
+                  await directState.reload()
+                })
+              }
+            >
+              {directState.data.backgroundOnly ? '已开启' : '已关闭'}
+              <i />
+            </button>
+          </section>
+        )}
+        {page === 1 && <Health direct={directState.data} refresh={refresh} />}
+        {page === 1 && (
+          <PlatformDirectory
+            platforms={available}
+            accounts={accounts}
+            profiles={profiles.data.profiles}
+            direct={directState.data.connections.filter((x) => !x.needsLogin).map((x) => x.network)}
+            render={accountRow}
+          />
         )}
         {page === 2 && (
           <div className="history">
+            <Audit refresh={refresh} receipt={inspect} />
+            {jobs.length > 0 && (
+              <div className="ws ws-between history-filters">
+                <div className="ws-row">
+                  {Object.entries({
+                    '': '全部',
+                    public: '已公开',
+                    accepted: '已接收',
+                    drafted: '平台草稿',
+                    unknown: '待核实',
+                    failed: '未提交',
+                  }).map(([value, label]) => (
+                    <button
+                      key={value}
+                      className={historyFilter === value ? 'ws-selected' : ''}
+                      aria-pressed={historyFilter === value}
+                      onClick={() => filterHistory(value)}
+                    >
+                      {label} ({jobs.filter((j) => matchesHistory(j, value)).length})
+                    </button>
+                  ))}
+                </div>
+                <select
+                  aria-label="筛选投递状态"
+                  value={historyFilter}
+                  onChange={(e) => filterHistory(e.target.value)}
+                >
+                  <option value="">全部状态</option>
+                  <option value="public">已公开</option>
+                  {Object.entries(status).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {value === 'verifying' ? '需扫码' : label}
+                    </option>
+                  ))}
+                </select>
+                <small>
+                  已载入 {jobs.length} 条任务 ·
+                  {jobs.flatMap((j) => j.deliveries).filter((x) => x.state === 'unknown').length}{' '}
+                  条回执待核实
+                </small>
+              </div>
+            )}
             {!jobs.length && (
               <section className="card empty">
                 <Inbox size={42} />
-                <h2>还没有发布记录</h2>
+                <h2>暂无发布记录</h2>
                 <button className="link" onClick={() => setPage(0)}>
-                  创建第一条内容
+                  新建内容
                   <ChevronRight size={16} />
                 </button>
               </section>
             )}
-            {jobs.map((job) => (
+            {!!jobs.length && !visibleJobs.length && (
+              <div className="card empty">
+                已载入的任务中无匹配记录
+                <button className="link" onClick={() => filterHistory('')}>
+                  清除筛选
+                </button>
+              </div>
+            )}
+            {visibleJobs.map((job) => (
               <section className="card job" key={job.id}>
-                <div className="section-title">
-                  <h2>
-                    <em>{kinds[job.draft.kind]}</em>
-                    {jobName(job.draft)}
-                  </h2>
+                <div className="job-head">
+                  {job.draft.kind === 'photo' && job.draft.media.length > 0 ? (
+                    <Photo id={job.draft.media[0]} />
+                  ) : job.draft.cover ? (
+                    <Photo id={job.draft.cover} />
+                  ) : (
+                    <span className="job-icon">
+                      {job.draft.kind === 'video' ? <Video /> : <FileText />}
+                    </span>
+                  )}
+                  <div>
+                    <h2>
+                      <em>{kinds[job.draft.kind]}</em>
+                      {jobName(job.draft)}
+                    </h2>
+                    <p>
+                      {time(job.created)} · {resultSummary(job)}
+                    </p>
+                  </div>
                   {job.deliveries.some((x) => x.state === 'queued') && (
                     <button
                       className="link"
@@ -725,18 +1627,57 @@ function App() {
                     </button>
                   )}
                 </div>
-                <p>
-                  {time(job.created)} · {job.deliveries.filter((x) => x.state === 'accepted').length} /{' '}
-                  {job.deliveries.length} 个平台已接收
-                </p>
                 {job.deliveries.map((x) => (
-                  <div key={x.platform} className="result">
+                  <div key={x.id ?? x.platform} className="result">
                     <Brand id={x.platform} />
                     <strong>{site(x.platform).name}</strong>
-                    <span className={active(x) ? 'pending' : x.state === 'accepted' ? 'ok' : 'warn'}>
-                      {status[x.state]}
+                    <span
+                      className={
+                        active(x)
+                          ? 'pending'
+                          : x.state === 'accepted'
+                            ? 'ok'
+                            : x.state === 'drafted'
+                              ? 'draft-result'
+                              : 'warn'
+                      }
+                    >
+                      {x.visibility === 'public' ? '已公开' : status[x.state]}
                     </span>
-                    <small>{x.message}</small>
+                    <small>
+                      {x.label && x.label !== '默认账号' ? x.label + ' · ' : ''}
+                      {x.message}
+                    </small>
+                    {x.url && (
+                      <a className="link" href={x.url} target="_blank" rel="noreferrer">
+                        查看作品 ↗
+                      </a>
+                    )}
+                    {x.id && (
+                      <button className="link" onClick={() => inspect(x.id!)}>
+                        回执详情
+                      </button>
+                    )}
+                    {x.state === 'unknown' && x.manageUrl && (
+                      <a className="link" href={x.manageUrl} target="_blank" rel="noreferrer">
+                        核对作品管理
+                        <ArrowUpRight size={14} />
+                      </a>
+                    )}
+                    {x.state === 'forwarded' && (
+                      <button
+                        className="link"
+                        disabled={busy}
+                        onClick={() =>
+                          run(async () => {
+                            await api('jobs/' + job.id + '/sync/' + x.platform, 'POST')
+                            await refresh()
+                          })
+                        }
+                      >
+                        查询回执
+                      </button>
+                    )}
                     {['failed', 'expired'].includes(x.state) &&
                       (account(x.platform)?.state === 'connected' ? (
                         <button
@@ -753,7 +1694,7 @@ function App() {
                         </button>
                       ) : (
                         <button className="link" onClick={() => login(x.platform)}>
-                          去登录
+                          登录
                         </button>
                       ))}
                   </div>
@@ -768,68 +1709,204 @@ function App() {
           </div>
         )}
       </main>
+      {direct && (
+        <DirectPanel
+          initial={direct}
+          history={page === 2}
+          draft={d}
+          media={media}
+          close={() => {
+            if (location.hash.startsWith('#direct/'))
+              history.replaceState(
+                null,
+                '',
+                location.pathname +
+                  location.search +
+                  (page === requirementsPage
+                    ? '#requirements/' + requirements
+                    : page === supportPage
+                      ? '#support'
+                      : ''),
+              )
+            openDirect(undefined)
+            void directState.reload()
+          }}
+        />
+      )}
       {message && (
         <div className="toast" role="status">
           <Info size={18} />
           {message}
-          <button onClick={() => setMessage('')}>
+          <button aria-label="关闭提示" onClick={() => setMessage('')}>
             <X size={16} />
           </button>
         </div>
       )}
+      {incoming && (
+        <Panel
+          title="当前稿件有未保存的修改"
+          close={() => {
+            if (!preserve.busy) requestLoad(undefined)
+          }}
+        >
+          <p>载入后将替换当前{kinds[incoming.content.kind]}。已保存的版本和草稿不受影响。</p>
+          {preserve.notice}
+          <div className="ws-row">
+            <button
+              disabled={preserve.busy}
+              onClick={() => {
+                changeKind(incoming.content.kind)
+                setPage(0)
+                requestLoad(undefined)
+              }}
+            >
+              返回当前编辑
+            </button>
+            <button disabled={preserve.busy} onClick={() => applyRevision(incoming)}>
+              放弃修改并载入
+            </button>
+            <button
+              className="ws-cta"
+              disabled={preserve.busy}
+              onClick={() =>
+                preserve.run(async () => {
+                  const k = incoming.content.kind
+                  await api('documents', 'POST', {
+                    content: drafts[k],
+                    locks: versions[k]?.locks ?? [],
+                    source: versions[k]?.source || '载入其他稿件前另存',
+                  })
+                  applyRevision(incoming)
+                  toast('原编辑已另存到内容库，新稿件已载入')
+                })
+              }
+            >
+              另存并载入
+            </button>
+          </div>
+        </Panel>
+      )}
+      {panel === 'save' && (
+        <SaveRevision
+          d={d}
+          current={current}
+          close={() => pop('')}
+          done={(r) => {
+            recovery.clear(kind)
+            savedDrafts.current[kind] = d
+            setVersions((v) => ({ ...v, [kind]: r }))
+            pop('')
+            bump((n) => n + 1)
+            toast('稿件版本已保存')
+          }}
+        />
+      )}
+      {panel === 'assets' && (
+        <Assets
+          layout={update}
+          d={d}
+          close={() => pop('')}
+          apply={(patch, m) => {
+            setMedia((ms) => [...ms.filter((x) => x.id !== m.id), m])
+            update(patch)
+          }}
+        />
+      )}
+      {panel === 'batch' && (
+        <Batch
+          immediate={immediateAccounts}
+          d={d}
+          revision={current?.id}
+          close={() => {
+            setImmediateAccounts(false)
+            pop('')
+          }}
+          done={() => {
+            setImmediateAccounts(false)
+            pop('')
+            setScheduled(false)
+            setPage(4, true)
+            void refresh()
+          }}
+        />
+      )}
+      {panel === 'profiles' && (
+        <Profiles
+          direct={(network) => {
+            pop('')
+            openDirect(network)
+          }}
+          close={() => {
+            pop('')
+            void profiles.reload()
+          }}
+        />
+      )}
+      {receipt && (
+        <Delivery
+          id={receipt}
+          close={() => {
+            inspect('')
+            void refresh()
+            void coverage.reload()
+          }}
+          refresh={() => Promise.all([refresh(), coverage.reload()])}
+        />
+      )}
+      {connecting && (
+        <BufferConnection
+          id={connecting}
+          close={() => setConnecting(undefined)}
+          list={(token) => api('platforms/' + connecting + '/channels', 'POST', { token })}
+          connect={async (token, { channelId, organizationId, board }) => {
+            const data = await api<{ accounts: Account[] }>(
+              'platforms/' + connecting + '/login',
+              'POST',
+              { token, channelId, organizationId, board },
+            )
+            setAccounts(data.accounts)
+            toast('已连接 ' + site(connecting).name)
+          }}
+        />
+      )}
       {writing && (
         <Writer
+          platform={writing}
           initial={d}
-          accounts={accounts}
+          accounts={checkAccounts}
           media={media}
           generate={(draft, p) => api('ai/generate' + (p ? '?platform=' + p : ''), 'POST', draft)}
-          close={() => setWriting(false)}
+          close={() => setWriting(undefined)}
           apply={(draft) => {
             update(draft)
-            setWriting(false)
-            toast('已应用到工作台。点击保存草稿可保留到下次打开。')
+            setWriting(undefined)
+            toast('已应用到工作台')
           }}
         />
       )}
       {docs && (
-        <div className="backdrop" onClick={() => setDocs(false)}>
-          <section
-            className="card modal"
-            role="dialog"
-            aria-modal="true"
-            aria-label="AI 与 API 接入"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="section-title">
-              <h2>AI 与 API 接入</h2>
-              <button onClick={() => setDocs(false)}>
-                <X size={20} />
-              </button>
-            </div>
-            <h3>使用 AI Skill</h3>
-            <p>安装项目中的 easy-geo 技能后，直接告诉 AI 要用哪个文件、发往哪些平台。</p>
-            <blockquote>
-              用 $easy-geo 查看 B 站和小红书的投稿选项，按这份说明分别写稿，只做预览。
-            </blockquote>
-            <h3>本地 REST API</h3>
-            <div className="endpoint">
-              <code>{base}</code>
-              <button
-                title="复制地址"
-                onClick={() =>
-                  void navigator.clipboard.writeText(base).then(() => toast('已复制接口地址'))
-                }
-              >
-                <Copy size={16} />
-              </button>
-            </div>
-            <p>
-              使用用户目录下 .easy-geo/api-token 中的 Bearer 令牌。用 GET /options 查询可填项，POST
-              /ai/generate 调用本机模型，POST /check 预览各平台稿件，POST /jobs
-              提交。请求字段和示例见项目 README。
-            </p>
-          </section>
-        </div>
+        <Panel title="AI 与 API 接入" close={() => setDocs(false)}>
+          <h3>AI 技能</h3>
+          <code>$easy-geo</code>
+          <h3>本地 REST API</h3>
+          <div className="endpoint">
+            <code>{base}</code>
+            <button
+              title="复制地址"
+              onClick={() =>
+                void navigator.clipboard.writeText(base).then(() => toast('已复制接口地址'))
+              }
+            >
+              <Copy size={16} />
+            </button>
+          </div>
+          <h3>身份验证</h3>
+          <code>
+            {previewInstance
+              ? 'Bearer · ~/.easy-geo-preview/api-token'
+              : 'Bearer · ~/.easy-geo/api-token'}
+          </code>
+        </Panel>
       )}
     </>
   )
