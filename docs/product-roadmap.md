@@ -1,8 +1,8 @@
 # Easy GEO 产品规划
 
-> 历史方案。当前版本专注于上传、平台校验和发布回执。内容创作交由外部工具完成，现行用法见[使用说明](../README.md)。
+> 历史方案。当前版本专注于上传、平台校验和发布回执。内容创作交由外部工具完成，现行用法见[使用说明](../README.zh-CN.md)。
 
-2026-12-26 · 产品建议稿 · 依据 [GitHub 同类产品调研](github-publishing-tools.md) 和[当前使用说明](../README.md)。下文的版本号用于表达先后顺序。当前实现见[架构设计与模块索引](architecture.md)，正式发布版本以项目发布记录为准。
+2026-12-26 · 产品建议稿 · 依据 [GitHub 同类产品调研](github-publishing-tools.md) 和[当前使用说明](../README.zh-CN.md)。下文的版本号用于表达先后顺序。当前实现见[架构设计与模块索引](architecture.md)，正式发布版本以项目发布记录为准。
 
 具体实现、参考源码和验收用例见[实施指南](implementation-guide.md)。可直接查看 [v0.2 发布核实](implementation-guide.md#v02)、[v0.3 内容与改稿](implementation-guide.md#v03)、[v0.4 多账号与日历](implementation-guide.md#v04)。
 

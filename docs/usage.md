@@ -1,6 +1,6 @@
 # Easy GEO 使用与接口指南
 
-[返回首页](../README.md) · [安装与启动](../README.md#快速开始) · [平台与登录验证](../README.md#平台目录) · [分平台设置](#分平台设置) · [MCP](#mcp) · [Skill 与命令行](#skill-与命令行) · [REST API](#rest-api) · [本地数据与开发](#本地数据与开发)
+[返回首页](../README.zh-CN.md) · [安装与启动](../README.zh-CN.md#快速开始) · [平台与登录验证](../README.zh-CN.md#平台目录) · [分平台设置](#分平台设置) · [MCP](#mcp) · [Skill 与命令行](#skill-与命令行) · [REST API](#rest-api) · [本地数据与开发](#本地数据与开发)
 
 ## 从文件到发布回执
 
@@ -33,7 +33,7 @@
 
 [平台账号](platform-directory.png)和发布页都可以按地区、用途、关键词和连接状态筛选。选择内容类型后，工作台会列出所有支持该类型的平台。比如选择「视频」，也能看到社交与社区分组中的 Instagram。不同分组的平台可以一起选。
 
-地区参数 `region` 可选国内 `cn` 和海外 `global`。用途参数 `group` 可选视频创作 `video`、社交与社区 `community`、媒体资讯 `media` 和技术写作 `tech`。完整 ID 和内容类型见[平台目录](../README.md#平台目录)。
+地区参数 `region` 可选国内 `cn` 和海外 `global`。用途参数 `group` 可选视频创作 `video`、社交与社区 `community`、媒体资讯 `media` 和技术写作 `tech`。完整 ID 和内容类型见[平台目录](../README.zh-CN.md#平台目录)。
 
 「海外直连」提供[12 个平台的 43 种投稿选项](overseas-content.md)。YouTube 网页频道可直接在主发布页的「视频」「图文」「动态」中勾选，支持普通视频、Shorts、社区图片帖和文字帖。网页直连不向 Buffer 发送稿件，最后在官网确认。服务端已开通的官方授权可通过接口投稿。官网辅助填稿需要在平台完成确认。详见[授权、素材与验收说明](overseas-login.md)。
 
