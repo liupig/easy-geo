@@ -1,68 +1,12 @@
-import { approve } from './Flow.tsx'
-import { CopyChecks } from './CopyChecks.tsx'
 import { RevisionDiff } from './Diff.tsx'
 import { useState } from 'react'
-import { FileText, FolderOpen, Plus } from 'lucide-react'
-import { kinds, site, resolved, type Draft, type Platform } from '../../src/shared.ts'
-import type { DocumentRow, Revision, Topic, Evidence } from '../../src/workspace/contracts.ts'
+import { FileText, FolderOpen } from 'lucide-react'
+import { kinds, site, type Draft, type Platform } from '../../src/shared.ts'
+import type { DocumentRow, Revision, Evidence } from '../../src/workspace/contracts.ts'
 import { api } from './api.ts'
 import { Panel, Photo, useData, useTask, state, when } from './ui.tsx'
 import { Preview } from './Media.tsx'
 type Open = (r: Revision) => void
-function TopicPicker({ value, onChange }: { value: string; onChange: (id: string) => void }) {
-  const topics = useData<Topic[]>('topics', []),
-    t = useTask()
-  const [creating, show] = useState(false),
-    [name, set] = useState(''),
-    [notes, describe] = useState('')
-  return (
-    <>
-      {topics.error}
-      {t.notice}
-      <div className="ws-row">
-        <select aria-label="选题" value={value} onChange={(e) => onChange(e.target.value)}>
-          <option value="">全部选题 / 未归类</option>
-          {topics.data.map((q) => (
-            <option key={q.id} value={q.id}>
-              {q.name}
-            </option>
-          ))}
-        </select>
-        <button onClick={() => show(!creating)}>
-          <Plus size={15} />
-          新建选题
-        </button>
-      </div>
-      {creating ? (
-        <div className="ws-box ws-stack">
-          <input placeholder="选题名称" value={name} onChange={(e) => set(e.target.value)} />
-          <textarea
-            placeholder="目标问题、参考链接或写作计划"
-            value={notes}
-            onChange={(e) => describe(e.target.value)}
-          />
-          <button
-            disabled={!name.trim() || t.busy}
-            onClick={() =>
-              t.run(async () => {
-                const created = await api<Topic>('topics', 'POST', { name, notes })
-                await topics.reload()
-                onChange(created.id)
-                show(false)
-                set('')
-                describe('')
-              })
-            }
-          >
-            保存选题
-          </button>
-        </div>
-      ) : (
-        <small>{topics.data.find((q) => q.id === value)?.notes}</small>
-      )}
-    </>
-  )
-}
 export function SaveRevision({
   d,
   current,
@@ -74,11 +18,7 @@ export function SaveRevision({
   close: () => void
   done: Open
 }) {
-  const [title, setTitle] = useState((d.title || d.body || '').slice(0, 80)),
-    [topic, choose] = useState(''),
-    [changed, mark] = useState(false)
-  const [locks, protect] = useState(current?.locks.join('\n') || ''),
-    [source, cite] = useState(current?.source ?? '')
+  const [title, setTitle] = useState((d.title || d.body || '').slice(0, 80))
   const t = useTask()
   const save = (original?: Revision) =>
     t.run(async () => {
@@ -87,20 +27,16 @@ export function SaveRevision({
         'POST',
         {
           title: title || undefined,
-          topic: changed ? topic || null : undefined,
           baseRevisionId: original?.id,
-          locks: locks
-            .split('\n')
-            .map((s) => s.trim())
-            .filter(Boolean),
-          source,
+          locks: current?.locks ?? [],
+          source: current?.source ?? '',
           content: d,
         },
       )
       done(r)
     })
   return (
-    <Panel title="保存到内容库" close={close}>
+    <Panel title="另存草稿" close={close}>
       {t.notice}
       <label>
         稿件名称
@@ -110,21 +46,6 @@ export function SaveRevision({
           placeholder="自动使用标题或正文"
         />
       </label>
-      <TopicPicker
-        value={topic}
-        onChange={(x) => {
-          mark(true)
-          choose(x)
-        }}
-      />
-      <label>
-        事实锁定 · 每行一条
-        <textarea value={locks} onChange={(e) => protect(e.target.value)} />
-      </label>
-      <label>
-        参考资料与修订说明
-        <textarea value={source} onChange={(e) => cite(e.target.value)} />
-      </label>
       <div className="ws-row">
         {current && (
           <button className="ws-cta" disabled={t.busy} onClick={() => save(current)}>
@@ -132,17 +53,11 @@ export function SaveRevision({
           </button>
         )}
         <button className={current ? '' : 'ws-cta'} disabled={t.busy} onClick={() => save()}>
-          {current ? '另存为新稿件' : '创建稿件'}
+          {current ? '另存为新稿件' : '保存为新草稿'}
         </button>
       </div>
     </Panel>
   )
-}
-type Suggestion = {
-  draft: Draft
-  checks: string[]
-  errors: string[]
-  changes: Record<string, unknown>
 }
 function Versions({
   doc,
@@ -160,10 +75,7 @@ function Versions({
     works = useData<Evidence[]>(path + '/works', [])
   const [id, select] = useState(doc.head),
     revision = useData<Revision | null>('revisions/' + id, null)
-  const [instruction, write] = useState(''),
-    [para, block] = useState(''),
-    [target, pick] = useState<Platform>(),
-    [idea, propose] = useState<Suggestion>()
+  const [target, pick] = useState<Platform>()
   const t = useTask(),
     r = revision.data,
     content = r?.content,
@@ -198,8 +110,6 @@ function Versions({
         onChange={(e) => {
           select(e.target.value)
           pick(undefined)
-          propose(undefined)
-          block('')
         }}
       >
         {versions.data.map((v, i) => (
@@ -210,9 +120,8 @@ function Versions({
       </select>
       {r && r.id === id && content && (
         <>
-          <small>
-            {r.source || '无修订说明'} · {r.locks.length ? '已锁定 ' + r.locks.join('、') : '未锁定事实'}
-          </small>
+          {r.source && <small>{r.source}</small>}
+          {r.locks.length > 0 && <small>原稿备注 · {r.locks.join('、')}</small>}
           <div className="ws-row">
             <button className="ws-cta" onClick={() => open(r)}>
               载入工作台
@@ -230,9 +139,7 @@ function Versions({
               value={p}
               disabled={t.busy}
               onChange={(e) => {
-                propose(undefined)
                 pick(e.target.value as Platform)
-                block('')
               }}
             >
               {content.platforms.map((v) => (
@@ -256,70 +163,6 @@ function Versions({
                 <Photo key={m} id={m} />
               ))}
             </div>
-          )}
-          {id === doc.head && !doc.archived && p && (
-            <details>
-              <summary>AI 改稿与差异确认</summary>
-              <div className="ws-stack">
-                <div className="ws-row">
-                  <input
-                    placeholder="改稿要求"
-                    value={instruction}
-                    onChange={(e) => write(e.target.value)}
-                  />
-                  <input
-                    type="number"
-                    min="1"
-                    placeholder="段落序号，留空改全文"
-                    value={para}
-                    onChange={(e) => block(e.target.value)}
-                  />
-                </div>
-                <small>修订范围 · {site(p).name}</small>
-                <button
-                  disabled={t.busy}
-                  onClick={() =>
-                    t.run(async () => {
-                      propose(undefined)
-                      propose(
-                        await api<Suggestion>('revisions/' + id + '/suggest', 'POST', {
-                          platform: p,
-                          instruction,
-                          paragraph: para ? Number(para) - 1 : undefined,
-                        }),
-                      )
-                    })
-                  }
-                >
-                  生成候选稿
-                </button>
-                {idea && (
-                  <>
-                    <CopyChecks items={idea.checks} />
-                    {Object.entries(idea.changes).map(([key, value]) => (
-                      <div key={key}>
-                        <b>{key}</b>
-                        <div className="ws-grid">
-                          <pre>原文 · {String(resolved(content, p)[key as keyof Draft] ?? '')}</pre>
-                          <pre>候选 · {String(value)}</pre>
-                        </div>
-                      </div>
-                    ))}
-                    <p>{idea.errors.join('，')}</p>
-                    <button
-                      className="ws-cta"
-                      disabled={t.busy}
-                      onClick={async () => {
-                        if (!idea.checks.length || (await approve('已核对候选稿中的新增数字和链接？')))
-                          void promote(idea.draft, 'AI 修订 · ' + instruction)
-                      }}
-                    >
-                      采纳并保存新版本
-                    </button>
-                  </>
-                )}
-              </div>
-            </details>
           )}
           <h3>关联作品 · {works.data.length}</h3>
           {works.data.map((w) => (
@@ -356,17 +199,12 @@ export function Library({
   assets: () => void
 }) {
   const docs = useData<DocumentRow[]>('documents', []),
-    [topic, choose] = useState(''),
     [search, filter] = useState(''),
     [archived, archive] = useState(false),
-    [chosen, show] = useState<string>(),
-    [topicsOpen, setTopicsOpen] = useState(false)
+    [chosen, show] = useState<string>()
   const t = useTask()
   const list = docs.data.filter(
-    (d) =>
-      !!d.archived === archived &&
-      (!topic || d.topic === topic) &&
-      d.title.toLowerCase().includes(search.toLowerCase()),
+    (d) => !!d.archived === archived && d.title.toLowerCase().includes(search.toLowerCase()),
   )
   const doc = list.find((item) => item.id === chosen) ?? list[0]
   return (
@@ -375,19 +213,8 @@ export function Library({
       {docs.error}
       <div className="ws-between library-tools">
         <div className="ws-row">
-          <button
-            className={!topicsOpen ? 'ws-selected' : ''}
-            onClick={() => {
-              setTopicsOpen(false)
-              choose('')
-            }}
-          >
-            稿件 ({list.length})
-          </button>
-          <button className={topicsOpen ? 'ws-selected' : ''} onClick={() => setTopicsOpen(true)}>
-            选题池
-          </button>
-          <button onClick={assets}>素材与排版</button>
+          <strong>草稿 ({list.length})</strong>
+          <button onClick={assets}>已上传文件</button>
         </div>
         <div className="ws-row">
           <input
@@ -403,11 +230,6 @@ export function Library({
           </label>
         </div>
       </div>
-      {topicsOpen && (
-        <div className="ws-box ws-stack">
-          <TopicPicker value={topic} onChange={choose} />
-        </div>
-      )}
       {!list.length && (
         <div className="ws-box ws-empty">
           <FolderOpen size={32} />

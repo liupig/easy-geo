@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { server } from '../src/server.ts'
@@ -20,6 +20,13 @@ try {
       assert.ok(res.rawPayload.length, url)
       if (url === '/') assert.match(res.body, /src="\/app\.js"/)
     }
+    const config = await app.inject({ url: '/api/integration', headers })
+    assert.equal(config.statusCode, 200)
+    const { node, script, skill } = config.json()
+    assert.equal(node, process.execPath)
+    assert.equal(script, join(skill, 'scripts', 'geo.mjs'))
+    for (const file of ['SKILL.md', 'agents/openai.yaml', 'scripts/geo.mjs', 'scripts/mcp.mjs'])
+      assert.ok(existsSync(join(skill, file)), file)
     const list = await app.inject({ url: '/api/platforms', headers })
     assert.equal(list.statusCode, 200)
     assert.deepEqual(
@@ -34,7 +41,9 @@ try {
     assert.equal(check.statusCode, 200)
     assert.equal(check.json().previews.weibo.body, payload.body)
     assert.equal(store.history().length, 0)
-    console.log('发布工作台自检通过 · 网页、' + catalog.length + ' 个平台、草稿与预览 · 未投稿')
+    console.log(
+      '发布工作台自检通过 · 网页、' + catalog.length + ' 个平台、外部工具、草稿与预览 · 未投稿',
+    )
   } finally {
     await app.close()
   }

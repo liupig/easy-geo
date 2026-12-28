@@ -1,0 +1,148 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { createInterface } from 'node:readline'
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { server } from '../src/server.ts'
+import { launch } from '../src/browser.ts'
+
+test(
+  'stdio MCP imports only allowed media, previews, submits the checked snapshot once and reads receipts',
+  { timeout: 30000 },
+  async (t) => {
+    const home = mkdtempSync(join(tmpdir(), 'geo-stdio-'))
+    const root = join(home, '成品')
+    mkdirSync(root)
+    const published: string[] = []
+    const service = server(join(home, '.easy-geo'), 17696, {
+      login: async () => '',
+      verify: async (_, s) => s,
+      close: async () => {},
+      publish: async (p, session, d, files, commit) => {
+        assert.equal(files.length, 1)
+        assert.equal(d.body, '完整文案')
+        published.push(p)
+        commit()
+        return session
+      },
+    })
+    const { store, app, queue } = service
+    store.setAccount('weibo', 'connected', '', 'mock-session')
+    await app.listen({ host: '127.0.0.1', port: 17696 })
+    service.start()
+    const code = `const send=fetch;globalThis.fetch=(addr,opts)=>{const url=new URL(addr);if(url.origin!=='http://127.0.0.1:17321')throw Error('unexpected host');url.port='17696';return send(url,opts)};await import('./skills/easy-geo/scripts/geo.mjs')`
+    const child = spawn(process.execPath, ['--input-type=module', '-e', code, 'geo.mjs', 'mcp', root], {
+      env: { ...process.env, USERPROFILE: home, HOME: home },
+      windowsHide: true,
+    })
+    const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
+    t.after(async () => {
+      child.stdin.end()
+      child.kill()
+      await app.close()
+      rmSync(home, { recursive: true, force: true })
+    })
+    const secret = readFileSync(join(home, '.easy-geo', 'api-token'), 'utf8').trim()
+    let index = 0
+    async function call(method: string, params: object = {}) {
+      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: ++index, method, params }) + '\n')
+      const { value } = await lines.next()
+      assert.ok(value)
+      assert.ok(!value.includes(secret) && !value.includes('mock-session'))
+      const msg = JSON.parse(value)
+      assert.equal(msg.id, index)
+      return msg
+    }
+    const tool = async (name: string, args: object = {}, failed = false) => {
+      const { result } = await call('tools/call', { name, arguments: args })
+      const text = result.content[0].text
+      assert.equal(!!result.isError, failed, text)
+      return failed ? text : JSON.parse(text)
+    }
+    assert.equal(
+      (await call('initialize', { protocolVersion: '2025-06-18' })).result.protocolVersion,
+      '2025-06-18',
+    )
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n')
+    assert.equal((await call('tools/list')).result.tools.length, 8)
+    assert.equal((await call('tools/call', { name: 'shell' })).error.code, -32602)
+    assert.equal(
+      (await tool('geo_platforms', { kind: 'photo' })).find((a: { id: string }) => a.id === 'weibo')
+        .state,
+      'connected',
+    )
+    assert.equal((await tool('geo_options', { kind: 'photo', platform: 'weibo' })).specs[0].id, 'weibo')
+    copyFileSync('web/icons/zhihu.png', join(root, '封面 图.png'))
+    copyFileSync('web/icons/zhihu.png', join(home, 'private.png'))
+    await tool('geo_upload', { path: '../private.png' }, true)
+    await tool('geo_upload', { path: '../.easy-geo/api-token' }, true)
+    writeFileSync(join(root, '文章.md'), '# 标题\n\n正文\n\n![图](封面%20图.png)')
+    const imported = await tool('geo_import_markdown', { path: '文章.md' })
+    assert.equal(imported.submitted, false)
+    assert.match(imported.draft.body, /media:/)
+    const media = await tool('geo_upload', { path: '封面 图.png' })
+    assert.equal(media.submitted, false)
+    const draft = {
+      kind: 'photo',
+      title: '原始标题',
+      body: '完整文案',
+      media: [media.id],
+      platforms: ['weibo'],
+    }
+    const invalid = await tool('geo_check', { draft: { ...draft, media: [] } })
+    assert.equal(invalid.ok, false)
+    assert.equal(invalid.requestId, undefined)
+    const stale = await tool('geo_check', { draft })
+    store.setAccount('weibo', 'connected', '', 'different-session')
+    assert.match(
+      await tool('geo_submit', { requestId: stale.requestId, confirmed: true }, true),
+      /账号已改变/,
+    )
+    const check = await tool('geo_check', { draft })
+    assert.equal(check.ok, true)
+    const submit = { requestId: check.requestId, confirmed: true }
+    await tool('geo_submit', { ...submit, confirmed: false }, true)
+    await tool('geo_submit', { ...submit, draft: { ...draft, platforms: ['douyin'] } }, true)
+    assert.equal(store.history().length, 0)
+    const first = await tool('geo_submit', submit)
+    while (queue.tasks.size) await Promise.all(queue.tasks)
+    assert.equal((await tool('geo_submit', submit)).id, first.id)
+    assert.deepEqual(published, ['weibo'])
+    assert.equal((await tool('geo_status', { jobId: first.id })).deliveries[0].state, 'accepted')
+    assert.equal((await tool('geo_recent')).length, 1)
+    assert.equal((await tool('geo_check', { draft })).requestId, undefined)
+  },
+)
+
+test('upload page shows a usable plugin configuration without including secrets', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'geo-config-'))
+  const { app, store } = server(dir, 17697)
+  t.after(async () => {
+    await app.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  const base = await app.listen({ host: '127.0.0.1', port: 17697 })
+  const browser = await launch()
+  t.after(() => browser.close())
+  const p = await browser.newPage({ viewport: { width: 1366, height: 860 } })
+  p.setDefaultTimeout(6000)
+  await p.goto(base)
+  await p.getByRole('button', { name: '上传视频' }).waitFor()
+  assert.equal(await p.getByText(/生成全部文案|分平台写稿|运营助手/).count(), 0)
+  if (process.env.EASY_GEO_SCREEN_DIR)
+    await p.screenshot({ path: join(process.env.EASY_GEO_SCREEN_DIR, 'upload.png') })
+  await p.getByRole('button', { name: '外部工具接入' }).click()
+  await p.getByPlaceholder('填写本机文件夹的绝对路径').fill(dir)
+  const value = await p.locator('.integration-snippet pre').nth(1).innerText()
+  const cfg = JSON.parse(value).mcpServers['easy-geo']
+  assert.equal(cfg.command, process.execPath)
+  assert.deepEqual(cfg.args, [join(process.cwd(), 'skills/easy-geo/scripts/geo.mjs'), 'mcp', dir])
+  assert.ok(
+    !(await p.locator('body').innerText()).includes(readFileSync(join(dir, 'api-token'), 'utf8').trim()),
+  )
+  await p.setViewportSize({ width: 375, height: 800 })
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  assert.equal(store.history().length, 0)
+})

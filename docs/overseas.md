@@ -4,9 +4,9 @@
 
 [Buffer](https://buffer.com/) 是第三方社交媒体管理服务。Easy GEO 使用 [Buffer 官方 API](https://developers.buffer.com/guides/getting-started.html) 连接 12 个海外平台并查询发布结果。国内外平台按用途分在一起。可在“平台账号”里把“全部地区”改成“海外”，再按用途筛选。每个平台一次连接一个渠道，支持与国内平台合并提交。[查看账号页截图](overseas-platforms.png)
 
-## 只写稿和预览
+## 在本机预览
 
-不用注册 Buffer 也可以准备内容。在“内容发布”里选视频、图文或动态，找到海外平台，点“选用写稿”。打开“AI 分平台写稿”可直接编辑、预览最终文案并复制。默认用英文生成，也可以在创作说明里指定语言。手工编辑不会自动翻译。保存草稿、预检和本机生成均不会请求 Buffer。
+未连接 Buffer 时也能在本机预览。在“内容发布”选择视频、图文或动态，找到海外平台，点击“选择平台”。在“分平台设置”里核对已准备好的内容、查看各平台最终文案并复制。上传到本机、保存草稿和预检不会把文件发给 Buffer。
 
 ```powershell
 npm run geo -- platforms all all global

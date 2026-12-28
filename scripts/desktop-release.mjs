@@ -20,5 +20,9 @@ run('tar', [
   'scripts/start.mjs',
   'scripts/doctor.ts',
   'docs/desktop.md',
+  'skills/easy-geo/SKILL.md',
+  'skills/easy-geo/agents/openai.yaml',
+  'skills/easy-geo/scripts/geo.mjs',
+  'skills/easy-geo/scripts/mcp.mjs',
 ])
 console.log(archive)

@@ -1,10 +1,8 @@
-import { reviewCopy } from './copy-check.ts'
 import { z } from 'zod'
 import { atomic, uid, row } from './db.ts'
 import { Problem } from './errors.ts'
 import { mediaIds, resolved, type Draft } from '../shared.ts'
 import { idParams, label, platform, type Context } from './context.ts'
-import { generateVariants } from '../ai.ts'
 import { articlePreview } from './format.ts'
 const revision = z.strictObject({
   content: z.unknown(),
@@ -14,17 +12,7 @@ const revision = z.strictObject({
   locks: z.array(z.string().trim().min(1).max(2000)).max(50).default([]),
   source: z.string().trim().max(2000).default(''),
 })
-export function protectedTerms(d: Draft, locks: string[]) {
-  const text = [d.title, d.body, d.summary, d.tags.join(' ')].join('\n')
-  return locks.filter((v) => {
-    if (!/^\d/.test(v)) return !text.includes(v)
-    for (let i = text.indexOf(v); i >= 0; i = text.indexOf(v, i + 1)) {
-      if (!/[\d.]/.test(text[i - 1] ?? '') && !/\d/.test(text[i + v.length] ?? '')) return false
-    }
-    return true
-  })
-}
-export function libraryRoutes({ app, store, draft, validate, generator }: Context) {
+export function libraryRoutes({ app, store, draft, validate }: Context) {
   const { db } = store
   function read(id: string) {
     const r = row<{ content: string; locks: string; doc: string; id: string }>(
@@ -145,74 +133,5 @@ export function libraryRoutes({ app, store, draft, validate, generator }: Contex
       .strictObject({ body: z.string().max(100000), platform: platform.optional() })
       .parse(req.body)
     return articlePreview(x.body, x.platform)
-  })
-  app.post('/api/revisions/:id/suggest', async (req) => {
-    const r = read(idParams.parse(req.params).id)
-    const {
-      platform: p,
-      instruction,
-      paragraph,
-    } = z
-      .strictObject({
-        platform,
-        instruction: z.string().max(1500).default(''),
-        paragraph: z.number().int().min(0).optional(),
-      })
-      .parse(req.body)
-    if (!r.content.platforms.includes(p)) throw new Problem('请选择稿件中的目标平台')
-    const current = resolved(r.content, p),
-      blocks = current.body.split(/\n\n/)
-    if (paragraph !== undefined && !blocks[paragraph]) throw new Problem('段落不存在')
-    const brief = [
-      r.content.brief,
-      instruction,
-      r.locks.length ? '必须原样保留以下已有表述 ' + r.locks.join('、') : '',
-      paragraph !== undefined ? '仅改写所给段落' : '',
-    ]
-      .filter(Boolean)
-      .join('\n')
-    const { draft: proposed } = await generateVariants(
-      { ...current, brief, body: paragraph === undefined ? current.body : blocks[paragraph] },
-      [p],
-      generator,
-    )
-    const patch = proposed.variants![p]!
-    if (paragraph !== undefined) {
-      if (!patch.body) throw new Problem('未生成段落')
-      blocks[paragraph] = patch.body
-    }
-    const change = paragraph === undefined ? patch : { body: blocks.join('\n\n') }
-    const candidate = draft({
-      ...r.content,
-      variants: { ...r.content.variants, [p]: { ...r.content.variants?.[p], ...change } },
-    })
-    const after = resolved(candidate, p)
-    if (
-      after.original !== current.original ||
-      after.biliDeclaration !== current.biliDeclaration ||
-      after.csdnDeclaration !== current.csdnDeclaration
-    )
-      throw new Problem('候选稿改变了声明，已拒绝修改', 422)
-    const lost = protectedTerms(after, r.locks)
-    if (
-      current.kind === 'article' &&
-      JSON.stringify(articlePreview(current.body).images.map((i) => i.src)) !==
-        JSON.stringify(articlePreview(after.body).images.map((i) => i.src))
-    )
-      throw new Problem('候选稿改变了插图，请改为分段改稿', 422)
-    if (lost.length) throw new Problem('候选稿缺少锁定内容，已保留原稿 · ' + lost.join('、'), 422)
-    if (!db.prepare('SELECT id FROM documents WHERE id=? AND head=?').get(r.doc, r.id))
-      throw new Problem('改稿期间已有新版本，请重新载入', 409)
-    const newNumbers = [
-      ...new Set((after.body.match(/\d+(?:\.\d+)?%?/g) ?? []).filter((s) => !current.body.includes(s))),
-    ]
-    return {
-      baseRevisionId: r.id,
-      draft: candidate,
-      changes: change,
-      checks: reviewCopy(current, after),
-      newNumbers,
-      errors: validate(candidate),
-    }
   })
 }

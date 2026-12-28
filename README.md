@@ -1,12 +1,12 @@
-# Easy GEO · 多平台发布
+# Easy GEO · 多平台上传与发布
 
-面向 Windows、macOS 和 Linux 的本机多平台内容发布工作台。[部署、后台模式与账号隔离](docs/desktop.md) · [29 个平台投稿参数与规划](docs/publish-requirements.md)。网页、AI Skill 和 REST API 共用本机服务。选好多个目标后只提交一次，后台按平台分别上传、填写、提交并等待回执。公众号仅保存平台草稿。默认账号用于一键发布。同平台可以再添加多个账号，按组选择、分别指定定稿和执行时间。海外投稿可使用[海外直连](docs/overseas-login.md)，也可在原有一键发布流程通过 [Buffer API](docs/overseas.md) 发送。
+把已经做好的视频、图片、Markdown 文章或文字动态交给一个本机服务。你可以在网页拖入文件，也可以从其他编辑器通过 **MCP、Skill、命令行或 REST API** 调用。内容制作留在你习惯的工具里，Easy GEO 负责账号连接、文件上传、平台校验、提交和回执。无需配置模型或模型密钥。
+
+支持 Windows、macOS 和 Linux。[桌面部署](docs/desktop.md) · [29 个平台的投稿参数](docs/publish-requirements.md) · [外部工具接入](#外部工具接入)
 
 **验证范围**　请查看当前工作区的[支持与验收](http://127.0.0.1:17321/#support)和[投稿参数](http://127.0.0.1:17321/#requirements/douyin)。官网入口检查、模拟测试、真实回执和公开可见状态分别记录。平台登录、额外声明、风控或权限变化都可能阻止投稿。
 
 [架构设计与模块索引](docs/architecture.md) · [发布回执](docs/modules/delivery.md) · [内容库与素材](docs/modules/library.md) · [多账号](docs/modules/accounts.md) · [定时与日历](docs/modules/calendar.md)
-
-产品资料　[GitHub 同类产品调研](docs/github-publishing-tools.md) · [产品规划](docs/product-roadmap.md) · [v0.2–v0.4 实施指南](docs/implementation-guide.md) · [内容分发平台调研](docs/content-distribution-platforms.md)
 
 ## 开始使用
 
@@ -19,12 +19,13 @@ npm start
 
 在[支持与验收](http://127.0.0.1:17321/#support)查看各平台已接入的内容类型、投稿要求和本机验收记录。官网、海外直连和 Buffer 分开统计。点击状态卡片筛选，再展开平台查看最近的回执或试填说明。试填通过仅说明编辑器填写完成。平台接收、后台发布和访客可读分别标记，登录状态单独显示。
 
-1. 访问 [本机工作台](http://127.0.0.1:17321)，进入“平台账号”，点击“去登录”，在平台官网完成登录和必要确认。工作台自动获取授权或验证官网会话，在本机加密保存。海外平台登录后可点[直连投稿](docs/overseas-login.md)，也可单独[连接 Buffer](docs/overseas.md)。普通用户无需填写开发者凭据。
-2. 在“内容发布”选择类型并编辑。步骤条可跳转到平台选择和发布前核对。编辑停顿后自动保存恢复记录，手动草稿与内容库版本独立保留。文章和图文可以用“导入 Markdown”一次选入稿件和配图。各平台的格式、分类和标签规则不同，请核对预览。
-3. 选择已登录的目标。点击“AI 分平台写稿”可生成并编辑各平台的独立版本，应用后可以保存草稿。核对文案、标签和各站声明，再核对按钮下方的操作说明。“一键发布”会尝试真实投稿。只选公众号时显示“保存到平台草稿箱”，与其他平台混选时显示“提交到 N 个平台”，公众号仍只保存草稿。账号登录、原创确认和可能出现的安全验证由本人完成。平台审核通过时间无法由本机服务控制。
-4. “发布记录 → 投稿核验”按平台统计回执、链接和公开情况，可一次查询最多 5 条记录。打开“回执详情”查阅定稿和时间线，查询原作品，或在平台后台核对后补录。重试只适用于已确认未提交、原连接仍有效的目标。
-5. “存入内容库”会建立稿件或保存新版本。可关联选题、填写来源和锁定事实。在“内容库”选择稿件，查看版本、生成候选稿、恢复历史版本或回到工作台。在“版本差异对比”查看字段和正文增删。AI 改稿会提示新增数字和链接，应用前请核对。“素材与排版”支持文件夹、收藏、拖动裁剪、视频截帧、正文插图、排版模板和按平台预览。截帧需要本机 PATH 中有 FFmpeg。
-6. 在“平台账号 → 账号健康”查看身份、连接时间和异常。通过“多账号与分组”添加附加账号。“内容发布 → 多账号与排期”按账号选择当前稿件或其他已保存稿件，核对后提交。在“发布日历”按列表、周或月查看，本机计划支持每日、工作日和每周循环，预警时间冲突，可批量改期或取消。关闭本机服务不会取消已提交的 Buffer 预约。
+1. 在[本机工作台](http://127.0.0.1:17321)的“平台账号”连接目标平台，由本人完成登录和验证。
+2. 在“内容发布”选择视频、图文、文章或动态。拖入成品文件或导入 Markdown，填写标题、正文和必要的投稿字段。已有文件可直接复用。
+3. 勾选目标账号。需要分别填标题、标签、分区等字段时，打开“分平台设置”。用“核对各平台定稿”检查必填项、声明、重复记录及各平台最终内容。
+4. 确认后点击发布按钮。公众号只存平台草稿。海外投稿可以选择[直连](docs/overseas-login.md)或 [Buffer](docs/overseas.md)。Buffer 会接收所选稿件和文件。
+5. 在“发布记录”按平台查询回执、链接和公开状态。回执不明时先核实原作品。历史草稿和定时任务从这里打开。支持保存当前草稿、另存版本及多账号排期。
+
+**上传文件只会把文件复制到本机服务。** 只有单独提交才会启动外部投稿。关闭本机服务不会撤回已经提交的请求或远程预约。
 
 ### 导入带本地图片的 Markdown
 
@@ -32,7 +33,7 @@ npm start
 
 - **文章**会保留插图位置和重复引用。CSDN、掘金等 Markdown 编辑器取得上传地址后回填原位，知乎等富文本编辑器按段落插图。公众号仅保存到平台草稿箱。标题、表格、代码块的样式取决于平台编辑器。
 - **图文**按首次出现顺序提取配图，重复的图片合并，最多 9 张。小红书、微博、B 站动态使用相册，正文与图片分开。
-- 文件夹中只有正文引用的图片会复制到本机素材库，原文件保持不变。支持 JPG、PNG 和静态 WebP、GIF、AVIF，单张不超过 20 MB。缺图或文件重名时按提示补充或改选完整目录。文章中的外链图片需在“素材与排版”转存。导入和保存本机草稿不会向平台投稿。
+- 文件夹中只有正文引用的图片会复制到本机素材库，原文件保持不变。支持 JPG、PNG 和静态 WebP、GIF、AVIF，单张不超过 20 MB。缺图或文件重名时按提示补充或改选完整目录。文章中的外链图片需在“已上传文件”转存。导入和保存本机草稿不会向平台投稿。
 - 命令行可执行 `node skills/easy-geo/scripts/geo.mjs import-md 稿件.md 新稿.json article`。图文改用 `photo`。图片在相邻目录时，可追加包含稿件和图片的共同目录。再按目标平台填写字段、校验和预览。
 
 **抖音扫码验证**　发布时请保留抖音创作窗口。如果工作台显示“待扫码验证”，请在 5 分钟内用抖音 App 扫描该窗口的二维码，并在手机上确认。扫码提示消失后，程序继续等待投稿回执，无需再次点击发布。如果窗口关闭、验证超时或缺少回执，请在“发布记录”中选择“核对作品管理”，用原投稿账号核实。系统不会自动补发。
@@ -52,7 +53,7 @@ npm start
 
 “内容发布 → 海外直连”提供[12 个平台的 43 种投稿选项](docs/overseas-content.md)。YouTube 网页频道可直接在主发布页的「视频」「图文」「动态」中勾选，支持普通视频、Shorts、社区图片帖和文字帖。网页直连不向 Buffer 发送稿件，最后在官网确认。服务端已开通的官方授权可通过接口投稿。官网辅助填稿需要在平台完成确认。详见[授权、素材与验收说明](docs/overseas-login.md)。
 
-[Buffer](https://buffer.com/) 是第三方社交媒体管理服务。原有一键发布和远端预约选择 Buffer 渠道时，文案和素材会发送到 Buffer。写稿、预览和复制文案无需连接。[各站限制与连接方法](docs/overseas.md) · [按海外地区筛选的账号页](docs/overseas-platforms.png)
+[Buffer](https://buffer.com/) 是第三方社交媒体管理服务。原有一键发布和远端预约选择 Buffer 渠道时，文案和素材会发送到 Buffer。预览和复制文案无需连接。[各站限制与连接方法](docs/overseas.md) · [按海外地区筛选的账号页](docs/overseas-platforms.png)
 
 ### 国内平台支持的内容类型
 
@@ -63,28 +64,42 @@ npm start
 
 本机校验覆盖字段、文件类型和大小。封面的长宽比、站点权限、来源、分类及额外声明由各站最终校验。遇到不可操作的必填项或验证会停止，提交后无法确认结果时请先核实平台记录。行业调研和后续候选平台见[内容分发调研](docs/content-distribution-platforms.md)。
 
-## 分平台写稿
+## 分平台设置
 
-**网页**　选好平台后打开“AI 分平台写稿”，给出作品名、事实、亮点与写作要求，点击“生成全部文案”。切换平台查看、编辑或单独重写，点“应用到工作台”返回。生成和应用都不会自动投稿。“保存草稿”按类型保留一份，保存在 SQLite 中。删除所选平台会一并清除该站独立文案。生成内容可能补出不存在的细节，请核对事实再提交。
-
-**模型**　网页生成使用本机 [Ollama](https://docs.ollama.com/api/chat) 的结构化输出。请先安装 Ollama 并准备本地模型，默认使用 `qwen3.5:4b`，也可在启动 Easy GEO 前设置 `$env:EASY_GEO_MODEL` 为已安装的完整模型名。服务仅向 `127.0.0.1:11434` 请求生成，首次调用会尝试启动本机 Ollama，不会自动下载模型。设置 `$env:EASY_GEO_AUTOSTART='0'` 可关闭自动启动。生成读取共用标题、正文、标签和创作说明，合计最多 3500 字。不读取账号会话、视频、图片或文件路径。外部 AI 和手工编辑可直接填写字段，不依赖 Ollama。
+网页、脚本和 API 共用同一套平台参数。稿件和素材由调用方提供。旧版本的本机写稿接口、改稿接口及 `generate`、`suggest` 命令已移除。旧草稿中的 `brief` 仍可读取，不会随投稿发送。
 
 **字段**　用 `options` 读取当前版本支持的选项。每个站点和类型有独立的字段、必填项、枚举、长度和写作风格。以下规则同时用于网页、API 预览和发布队列。
 
 - `variants[平台ID]` 中的字段覆盖共用值，未写入的字段继承共用稿。各站只收到自己适用的最终字段。创作说明 `brief` 不会被填进发布页。重试使用任务创建时的版本。
-- `owner=ai` 可由 AI 生成。B 站视频支持标题、简介、最多 10 个标签和 30 个分区。CSDN 和掘金支持摘要，掘金还可以指定分类。单独修改共用稿中的分类或分区会覆盖 AI 推荐。
+- `owner=ai` 为兼容已有客户端保留，表示可按平台设置的文案字段。B 站视频支持标题、简介、最多 10 个标签和 30 个分区。CSDN 和掘金支持摘要，掘金还可以指定分类。单独修改共用稿中的分类或分区会覆盖平台独立值。
 - `owner=setting` 是额外设置。B 站 `biliCover` 可指定第 1 至 5 张系统推荐帧，实际可用数量取决于上传结果。未指定时仅在封面为空时选首张。
-- `owner=user` 字段放在请求顶层。单篇选择优先于 `options` 返回的 `defaultValue`，没有默认值的必填项仍由用户提供。写稿模型不能修改声明。`unmanaged` 列出未接入自动操作的站点选项，例如 B 站定时发布、合集和商业推广。选项随适配器发布，平台改版后需要重新核验。
+- `owner=user` 字段放在请求顶层。单篇选择优先于 `options` 返回的 `defaultValue`，没有默认值的必填项仍由用户提供。`unmanaged` 列出未接入自动操作的站点选项，例如 B 站定时发布、合集和商业推广。选项随适配器发布，平台改版后需要重新核验。
 
-## AI Skill 与命令行
+## 外部工具接入
 
-[技能说明](skills/easy-geo/SKILL.md) 与命令行脚本放在同一目录。将整个 `skills/easy-geo` 复制到本机技能目录，例如 `$HOME/.codex/skills/easy-geo`，启动服务后即可使用。示例请求如下。
+工作台左下角的“外部工具接入”提供本机路径和可复制的 MCP 配置。所有客户端共用当前用户的本机服务，程序只监听回环地址。不要把令牌写进聊天或提交到仓库。
 
-> 用 $easy-geo 列出 B 站视频投稿选项，再根据我给的简介，分别写抖音、小红书、B 站和快手的文案。先预览，不发布。
+### MCP
 
-> 用 $easy-geo 把我选定的 MP4 发到抖音和小红书，标题用“春日骑行”，正文用“沿江十公里”，分别汇报提交结果。
+在网页中填写允许访问的成品文件夹绝对路径，复制配置到支持 stdio 的客户端。也可在项目目录运行下面的命令输出 JSON。配置中的可执行文件和脚本均为绝对路径，编辑器无需在项目目录启动。
 
-不使用 AI 也可以在项目目录直接调用命令行。下面的示例只检查状态和参数。
+```powershell
+node skills/easy-geo/scripts/geo.mjs config "D:\Exports"
+```
+
+- `geo_platforms` 查询平台和默认账号状态，`geo_options` 查询字段。文件工具只接受配置目录内的文件，符号链接解析后也须在目录内。请只授权存放成品的文件夹。
+- `geo_upload` 接收 path，返回素材 id。按顺序把 id 填入 media。含本地图的 Markdown 用 `geo_import_markdown` 返回草稿，补齐 platforms 等字段。
+- `geo_check` 接收 draft，返回各平台预览、错误和重复记录。通过后，在同一 MCP 进程内保留最近 20 份预检定稿，每份有效 30 分钟。
+- 仅在用户明确授权发布时，用 `geo_submit` 传入预检返回的 requestId 和 `confirmed: true`。只能提交该次预检的定稿，账号变化会拒绝。重复调用同一个 requestId 返回原任务。
+- `geo_status` 传入 jobId 查看回执。进程重启、断线或预检过期后，用 `geo_recent` 查看最近任务，再决定是否重新预检。收到任务编号不代表已经发布成功。
+
+### Skill 与命令行
+
+把整个 [easy-geo](skills/easy-geo/SKILL.md) 目录复制到编辑器支持的技能目录。脚本只依赖 Node.js。安装后可直接提出请求。
+
+> 用 $easy-geo 把成品目录里的 MP4 上传到本机，预检抖音和小红书，保留我的标题，不要发布。
+
+下面的命令只查询或预检。
 
 ```powershell
 npm run geo -- platforms
@@ -99,9 +114,7 @@ npm run geo -- check examples/post.json
 npm run geo -- recent
 ```
 
-AI 可以直接按选项编写稿件。要调用本机模型，可运行 `npm run geo -- generate examples/brief.json .local/preview.json`，请先创建 .local 目录，输出文件必须是新文件。然后用 `npm run geo -- check .local/preview.json` 逐站检查。命令 `save 文件.json` 会替换工作台中该类型的草稿，刷新网页后可继续编辑。
-
-运行 `npm run geo -- upload "D:\video.mp4"` 将素材复制到本机服务，返回的 id 填入 JSON 的 media 数组。运行 `npm run geo -- key` 生成请求编号。需要实际发送时执行 `npm run geo -- submit 文件.json 请求编号`，随后用 `npm run geo -- wait 任务ID` 或 `status 任务ID` 查看进度。网络超时后，保持请求编号与正文不变再次调用 submit 会返回原任务。
+运行 `npm run geo -- upload "D:\Exports\video.mp4"` 导入成品，把返回的 id 放入请求 JSON 的 media 数组。用 `check 文件.json` 预检，或用 `save 文件.json` 保存到工作台。明确要提交时用 `key` 创建请求编号，再执行 `submit 文件.json 请求编号 预检快照`，最后用 `wait 任务ID` 查看回执。预检快照取自 check 返回的 snapshot。网络超时重试必须沿用原请求编号和请求体。
 
 ## REST API
 
@@ -117,11 +130,10 @@ Invoke-RestMethod -Uri "$base/check" -Method Post -Headers $headers -ContentType
 ```
 
 - `GET /api/options?kind=video&platform=bilibili` 列出该站该类型的字段和可选值。可按 kind、group、platform 组合筛选。每项含 mode 和可填字段，cover 为 required 时需另传图片封面。
-- `POST /api/ai/generate` 接收与草稿相同的请求体，返回 model、draft 和 errors。可附加 `?platform=bilibili` 仅重写已选目标中的一个，其余版本保留。可在登录、上传或选择声明前写稿。响应中的 errors 是发布前待补项。模型输出结构异常会重试一次，失败不会覆盖原稿。
 - `GET /api/platforms` 返回用途分类 groups、地区 regions、平台能力 platforms 和最近的账号状态 accounts。用 `GET /api/platforms?kind=article&group=media` 筛选媒体资讯组的文章目标。`kind` 是内容类型，`group` 是用途分类，`region` 是地区（`cn` 国内、`global` 海外）。三个筛选项都可以省略或组合使用。例如 `GET /api/platforms?group=video&region=global` 返回 YouTube 和 TikTok。旧版 `group=global` 仍等同于 `region=global`。登录用 `POST /api/platforms/:id/login`，轮询 platforms 直至 connected。用 `POST /api/platforms/:id/verify` 检测创作页。用 `DELETE /api/platforms/:id` 移除本机保存的登录状态。
 - `POST /api/media` 采用 multipart/form-data 的单个 file 字段。返回 id、kind、name、size。服务端只接受已上传的素材 ID。
 - `PUT /api/drafts` 按类型保存一份草稿，`GET /api/drafts` 还原草稿和素材信息。
-- `POST /api/check` 仅做本地校验，返回 ok、errors、各平台最终值 previews、操作 modes 和海外平台最终文案 captions。publish 表示投稿，draft 表示写入平台草稿箱。与发布使用相同的请求体。
+- `POST /api/check` 仅做本地校验，返回 ok、errors、各平台最终值 previews、操作 modes 和海外平台最终文案 captions。publish 表示投稿，draft 表示写入平台草稿箱。与发布使用相同的请求体。预检成功后返回 snapshot。提交时可通过请求头 `X-Checked-Draft` 带回该值，以防稿件或登录账号在预检后发生变化。
 - `POST /api/jobs` **执行外部操作**，按预检中的 modes 分别投稿或保存平台草稿。请求头必须有 `Idempotency-Key`，建议用 UUID。所有客户端默认检查同账号相同内容。更换请求编号不能绕过查重。若已核实确需重复发布近期已接收、已存稿或计划中的内容，另发 `X-Confirm-Repeat: yes`。执行中及待核实的目标仍会被拦截。新任务返回 202 和任务对象，同一个键和内容返回已有任务，同一个键和不同内容返回 409。例子见 [动态请求](examples/post.json)。
 - `GET /api/jobs/:id` 查询任务，`GET /api/jobs?limit=20&offset=0` 分页。调用 `POST /api/jobs/:id/cancel` 只取消排队项。调用 `POST /api/jobs/:id/retry/:platform` 仅允许重试 failed 或 expired 的目标。原始账号和登录代次必须仍有效，重新登录后需核实并另建目标。
 - 正文 JSON 包含 kind、platforms、title、body、tags、media、original、category，可选 brief、variants 和 cover。除了动态都要标题，除了视频都要正文。tags 为最多 5 个字符串，B 站视频最多 10 个，不带井号。CSDN 文章默认 `original: true`、`csdnDeclaration: "无声明"`，显式设置 `original: false` 将阻止提交。B 站视频的 biliDeclaration 默认“内容无需标注”，也可选“含AI生成内容”“含虚构演绎内容”“内容含营销信息”“个人观点，仅供参考”。暂不支持需要另填来源的转载稿。biliCategory 可填“音乐”等 B 站分区，留空使用平台推荐。掘金 category 可选后端、前端、Android、iOS、人工智能、开发工具、代码人生、阅读。示例中未涉及的可选字段可以省略。
@@ -138,7 +150,7 @@ Invoke-RestMethod -Uri "$base/check" -Method Post -Headers $headers -ContentType
 ### 如何新增平台
 
 1. 在 [src/platforms](src/platforms/) 下创建与稳定 ID 同名的 TypeScript 文件，实现 [PlatformModule](src/platforms/definition.ts)。参考 [搜狐号](src/platforms/sohu.ts) 或支持两种内容的[百家号](src/platforms/baijiahao.ts)。同一文件维护名称、分类、图标、内容类型、字段、写作风格、登录入口、编辑操作和回执规则。图标放在 [web/icons](web/icons/)。
-2. 在[统一入口](src/platforms/index.ts) 导入模块并加入 adapters。平台 ID 会写入本地账号、任务和草稿，发布后保持稳定。目录、API、前端、写稿选项与队列都读取这份注册表。前端构建只提取可展示的元数据。复用现有字段时无需改其他平台清单。
+2. 在[统一入口](src/platforms/index.ts) 导入模块并加入 adapters。平台 ID 会写入本地账号、任务和草稿，发布后保持稳定。目录、API、前端、投稿选项与队列都读取这份注册表。前端构建只提取可展示的元数据。复用现有字段时无需改其他平台清单。
 3. 海外模块使用 `overseas` 定义格式和元数据，参考 [YouTube](src/platforms/youtube.ts)。渠道授权、上传、发帖及回执由 [Buffer 客户端](src/buffer.ts) 处理。国内浏览器模块的 prepare 返回最后要点击的控件。可能提前触发提交的操作必须先调用 beforePublish。仅存草稿的类型设置 mode 为 draft 并配置 draftSuccess，参照[微信公众号](src/platforms/wechat.ts)。提交前检查已有成功提示，提交后仅接受对应操作的明确回执。
 4. 在[分发测试](test/distribution.test.ts) 增加拦截全部请求的离线页面，检查实际写入值、素材、回执与失败路径。运行构建、自动化测试和公开入口检测。真实投稿需要另行获得账号与内容授权。
 

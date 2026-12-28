@@ -39,10 +39,16 @@ export function uploadRoutes({ app, store }: Context, mediaDir: string) {
     const out = createWriteStream(target, { flags: 'wx', mode: 0o600 })
     try {
       const sha = createHash('sha256')
+      let bytes = 0
       await pipeline(
         item.file,
         new Transform({
           transform(chunk, _encoding, next) {
+            bytes += chunk.length
+            if (!video && bytes > photoLimit) {
+              next(new Problem('图片上限 20 MB', 413))
+              return
+            }
             sha.update(chunk)
             next(null, chunk)
           },

@@ -17,7 +17,6 @@ import {
 } from '../src/shared.ts'
 import { bufferAdapter } from '../src/platforms/index.ts'
 import { launch } from '../src/browser.ts'
-import { generateVariants } from '../src/ai.ts'
 
 const token = 'fake-buffer-key-never-written'
 const targets = listPlatforms(undefined, undefined, 'global').map((p) => p.id)
@@ -149,7 +148,7 @@ function harness(t: TestContext) {
   const buffer = new BufferClient(fetchMock, async (value, reverse) =>
     Buffer.from(value, reverse ? 'base64' : 'utf8').toString(reverse ? 'utf8' : 'base64'),
   )
-  const { app, store, queue, start } = server(dir, 17497, undefined, undefined, buffer)
+  const { app, store, queue, start } = server(dir, 17497, undefined, buffer)
   start()
   t.after(async () => {
     await app.close()
@@ -359,19 +358,14 @@ test('media upload checks final readiness, chunk offsets and redirect destinatio
   assert.equal((await job(draft)).deliveries[0].state, 'accepted')
   assert.deepEqual(inputs[0].assets, [{ video: { id: 'large' } }])
 })
-test('network counts and model respect hashtags, emoji and owner-only settings', async () => {
+test('network counts and platform options respect hashtags, emoji and owner-only settings', async () => {
   assert.equal(lengthFor(specFor('x', 'post'), '中文🥳'), 6)
   assert.equal(lengthFor(specFor('bluesky', 'post'), '👩‍💻'), 1)
   assert.equal(lengthFor(specFor('instagram', 'photo'), 'a\nb'), 4)
   assert.equal(lengthFor(specFor('linkedin', 'post'), 'https://example.com'), 24)
   const d: Draft = { ...blank('video'), ...settings, title: '春日', platforms: ['youtube'] }
-  const out = await generateVariants(d, d.platforms, async (system, input, format) => {
-    assert.match(system, /自然英文/)
-    assert.doesNotMatch(JSON.stringify(format), /youtubeAudience|youtubeAI|youtubePrivacy/)
-    assert.ok(!input.includes('私享'))
-    return { title: 'Spring', body: 'Spring day', tags: ['spring'] }
-  })
-  assert.equal(out.draft.youtubePrivacy, '私享')
+  assert.equal(d.youtubePrivacy, '私享')
+  assert.equal(specFor('youtube', 'video').fields.find((f) => f.key === 'youtubePrivacy')?.owner, 'user')
 })
 test(
   'Chrome connects a Buffer account, submits one post and checks the remote status',
@@ -386,14 +380,18 @@ test(
     const click = (name: string) => p.getByRole('button', { name, exact: true }).click()
     await p.goto(base)
     const yt = p.locator('.platform').filter({ hasText: 'YouTube' })
-    await yt.getByRole('button', { name: '选用写稿' }).click()
+    await yt.getByRole('button', { name: '选择平台' }).click()
     await p.getByLabel(/YouTube 可见范围/).selectOption('私享')
     await yt.getByRole('button', { name: '移除选择' }).click()
-    await yt.getByRole('button', { name: '选用写稿' }).click()
+    await yt.getByRole('button', { name: '选择平台' }).click()
     assert.equal(await p.getByLabel(/YouTube 可见范围/).inputValue(), '')
-    await click('AI 分平台写稿')
+    await click('分平台设置')
     await p.locator('#workflow > .flow-page:visible').getByLabel('作品描述').fill('Preview only')
-    await p.locator('#workflow > .flow-page:visible').getByText('Preview only', { exact: true }).first().waitFor()
+    await p
+      .locator('#workflow > .flow-page:visible')
+      .getByText('Preview only', { exact: true })
+      .first()
+      .waitFor()
     await click('取消')
     assert.equal(calls.length, 0)
     await click('平台账号')

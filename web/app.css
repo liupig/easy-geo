@@ -249,8 +249,7 @@ h3 {
   width: 36px;
   height: 36px;
 }
-.service small,
-.rewrite-box small {
+.service small {
   display: block;
   font-weight: 400;
 }
@@ -677,15 +676,6 @@ input:is([type='radio'], [type='checkbox']) {
 .topics .link:hover {
   text-decoration: none;
   background: var(--mint);
-}
-.rewrite-box {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-.rewrite-box .primary {
-  gap: 7px;
 }
 .badge,
 .job em,

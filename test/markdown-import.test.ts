@@ -8,7 +8,6 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import sharp from 'sharp'
 import type { Browser } from 'playwright-core'
-import { generateVariants } from '../src/ai.ts'
 import { launch } from '../src/browser.ts'
 import { server } from '../src/server.ts'
 import { blank, issues, mediaIds, resolved, catalog, type Platform } from '../src/shared.ts'
@@ -132,15 +131,6 @@ test('article validation covers all domestic destinations, original IDs stay in 
     issues({ ...data, body: '![图](图/缺失.png)' }, accounts, assets).some((m) => m.includes('未导入')),
   )
   assert.ok(issues(data, accounts, assets.slice(0, 1)).some((m) => m.includes('图片缺失')))
-})
-
-test('article rewrites cannot discard or reorder inline pictures', async () => {
-  const draft = { ...blank('article'), platforms: ['zhihu' as const], title: '插图验证', body }
-  const rewrite = (content: string) =>
-    generateVariants(draft, draft.platforms, async () => ({ title: '插图验证', body: content }))
-  await assert.rejects(rewrite('少了图片'), /插图/)
-  await assert.rejects(rewrite('![图](media:' + b + ')\n![图](media:' + a + ')'), /插图/)
-  assert.equal((await rewrite(body)).draft.variants.zhihu?.body, body)
 })
 
 test(

@@ -224,7 +224,7 @@ function ImportDialog({ draft, apply, close }: Props & { close: () => void }) {
             </small>
           ))}
           {!!plan.content.remote && (
-            <small>另有 {plan.content.remote} 处外链图片，请在「素材与排版」中转存后再发布。</small>
+            <small>另有 {plan.content.remote} 处外链图片，请在「已上传文件」中转存后再发布。</small>
           )}
           {plan.content.paths.map((path, i) =>
             plan.matches[i] ? <small key={path}>✓ {path}</small> : null,

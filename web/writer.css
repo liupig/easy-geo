@@ -29,7 +29,6 @@ dialog.writer {
 .writer-actions,
 .writer-field,
 .writer-tabs,
-.writer-model,
 .writer-checks small {
   display: flex;
   align-items: center;
@@ -96,18 +95,6 @@ dialog.writer {
 .writer select:focus {
   outline: 2px solid var(--line);
   outline-offset: 1px;
-}
-.writer-source textarea {
-  min-height: 175px;
-  margin-bottom: 9px;
-}
-.writer-source .primary {
-  margin: 18px 0 8px;
-  height: 42px;
-  font-size: 14px;
-}
-.writer-source .spin {
-  color: white;
 }
 .writer-checks {
   border-top: 1px solid var(--line);
@@ -187,10 +174,6 @@ dialog.writer {
   margin-left: auto;
   font-size: 12px;
 }
-.writer small.writer-model {
-  color: var(--accent);
-  gap: 5px;
-}
 .writer-confirm {
   font-size: 11px;
   color: var(--warn);
@@ -226,9 +209,6 @@ dialog.writer {
     border: 0;
     border-bottom: 1px solid var(--line);
   }
-  .writer-source textarea {
-    min-height: 84px;
-  }
   .writer-detail {
     padding: 0 15px 18px;
   }
@@ -260,9 +240,6 @@ dialog.writer {
   }
   .writer-bottom .primary {
     flex: 1;
-  }
-  .writer-notice small {
-    padding-left: 0;
   }
   .writer fieldset {
     gap: 13px 9px;

@@ -534,3 +534,25 @@ body:has(.decision) .rail {
     font-size: 16px;
   }
 }
+.integration-snippet {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  min-width: 0;
+  padding: 12px 16px;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.integration-snippet pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  margin: 0;
+  user-select: all;
+  font-size: 13px;
+}
+.writer-source p {
+  color: var(--muted);
+  margin: 8px 0;
+}

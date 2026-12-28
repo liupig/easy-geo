@@ -16,7 +16,7 @@ test('main workbench routes regular videos, Shorts and community drafts to the s
   const seen: DirectDraft[] = []
   const port = 17743,
     host = '127.0.0.1:' + port
-  const app = server(dir, port, undefined, undefined, undefined, {
+  const app = server(dir, port, undefined, undefined, {
     protect: async (s) => s,
     probe: async (path) => ({
       duration: path.endsWith('.mov') ? 220 : 30,

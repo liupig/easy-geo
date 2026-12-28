@@ -41,7 +41,7 @@ test('offline workspace: save and restore, schedule two accounts, review evidenc
   await p.goto(base)
   assert.deepEqual(
     await p.getByRole('navigation', { name: '主导航' }).getByRole('button').allTextContents(),
-    ['内容发布', '平台账号', '发布记录', '内容库', '发布日历', '海外直连'],
+    ['内容发布', '平台账号', '发布记录', '海外直连'],
   )
   await click('动态')
   await p.getByText('离线验收示例', { exact: true }).first().waitFor({ state: 'attached' })
@@ -57,10 +57,11 @@ test('offline workspace: save and restore, schedule two accounts, review evidenc
   await p.locator('.ws-back-editor').click()
   await p.waitForFunction(() => document.querySelector('.types')!.getBoundingClientRect().top < 100)
   await p.setViewportSize({ width: 1400, height: 980 })
-  await click('存入内容库')
-  await click('创建稿件')
+  await click('另存草稿')
+  await click('保存为新草稿')
   await p.getByText('稿件版本已保存').waitFor()
-  await click('内容库')
+  await click('发布记录')
+  await click('历史草稿')
   await click('查看版本与作品')
   await click('载入工作台')
   await click('平台账号')
@@ -88,7 +89,7 @@ test('offline workspace: save and restore, schedule two accounts, review evidenc
   await click('确认继续')
   await p.getByText('已取消', { exact: true }).waitFor()
   await p.setViewportSize({ width: 375, height: 812 })
-  for (const name of ['内容库', '发布日历', '平台账号', '内容发布', '发布记录']) {
+  for (const name of ['历史草稿', '定时任务', '平台账号', '内容发布', '发布记录']) {
     await click(name)
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name)
   }
@@ -140,11 +141,12 @@ test('loading a revision protects unsaved work and offers an independent copy be
   await click('动态')
   const text = p.locator('textarea')
   await text.fill('先保存为第一篇')
-  await click('存入内容库')
-  await click('创建稿件')
+  await click('另存草稿')
+  await click('保存为新草稿')
   await p.getByText('稿件版本已保存', { exact: true }).waitFor()
   const open = async () => {
-    await click('内容库')
+    await click('发布记录')
+    await click('历史草稿')
     await click('查看版本与作品')
     await click('载入工作台')
   }
@@ -154,7 +156,7 @@ test('loading a revision protects unsaved work and offers an independent copy be
   assert.equal(await text.inputValue(), '正在编辑的第二篇')
   await open()
   await click('另存并载入')
-  await p.getByText('原编辑已另存到内容库，新稿件已载入').waitFor()
+  await p.getByText('原编辑已另存到历史草稿，新稿件已载入').waitFor()
   assert.equal(await text.inputValue(), '先保存为第一篇')
   assert.deepEqual(
     service.store.db
@@ -167,7 +169,7 @@ test('loading a revision protects unsaved work and offers an independent copy be
   assert.equal(service.store.history().length, 0)
 })
 
-test('guided publishing, crash recovery, local image editing and template preview stay offline', async (t) => {
+test('guided publishing, crash recovery, file upload and platform editing stay offline', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'geo-guided-'))
   const service = server(dir, 17689, {
     login: async () => '',
@@ -208,15 +210,16 @@ test('guided publishing, crash recovery, local image editing and template previe
   await p.locator('.publish-guide button').nth(2).click()
   await p.getByText(/已通过本机校验/).waitFor()
   await click('返回编辑')
-  await click('AI 分平台写稿')
-  await p.getByLabel('创作说明', { exact: true }).fill('仅用于本次改稿')
+  await click('分平台设置')
+  await p.locator('.writer-detail textarea').fill('仅本次修改')
   await click('放弃本次编辑')
   assert.equal(await body.inputValue(), '中断前的未保存内容')
   await click('文章')
   await body.fill('第一段介绍\n\n这里是操作步骤。')
-  await click('素材与排版')
+  await click('已上传文件')
   const dialog = p.locator('#workflow > .flow-page:visible')
   await dialog.locator('input[type=file]').setInputFiles('web/icons/zhihu.png')
+  await dialog.getByText('文件信息与封面处理').click()
   await dialog.locator('canvas').waitFor()
   await click('方形 1∶1')
   await dialog.getByText(/→ 1080 × 1080/).waitFor()
@@ -224,13 +227,11 @@ test('guided publishing, crash recovery, local image editing and template previe
   await click('生成新图片并预览')
   await dialog.getByText(/1080 × 1080 →/).waitFor()
   await click('插入到正文末尾')
-  await click('素材与排版')
-  await dialog.getByLabel('排版模板').selectOption('lead')
-  await dialog.locator('.article-render blockquote').waitFor()
-  await dialog.locator('.article-render img').waitFor()
-  await click('应用到正文')
+  await click('已上传文件')
+  await dialog.getByText('上传视频或图片').waitFor()
   await click('关闭')
-  assert.ok((await body.inputValue()).startsWith('> 第一段介绍'))
+  assert.ok((await body.inputValue()).startsWith('第一段介绍'))
+  assert.match(await body.inputValue(), /media:/)
   await p.setViewportSize({ width: 390, height: 844 })
   await shot('advanced-mobile')
   assert.ok(

@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { server } from '../src/server.ts'
-import { generateVariants, type Generator } from '../src/ai.ts'
 import { blank, catalog, specFor, resolved, type Draft, type Platform } from '../src/shared.ts'
 import { StepError } from '../src/platforms/tools.ts'
 import { launch } from '../src/browser.ts'
@@ -17,38 +16,21 @@ const video: Draft = {
   brief: '日落剪影，氛围柔和。',
   title: '共用标题',
 }
-const fake: Generator = async (system, input, format) => {
-  const spec = catalog.find((p) => system.includes(p.name))!
-  assert.ok(spec)
-  assert.doesNotMatch(JSON.stringify(format), /biliDeclaration|biliCover|original|media|platforms/)
-  assert.doesNotMatch(input, /local-secret|含AI生成内容|\.mp4|test-session/)
-  return {
-    title: spec.name + '的日落',
-    body: spec.name + '独立简介',
-    tags: ['日落'],
-    ...(spec.id === 'bilibili' ? { biliCategory: '音乐' } : {}),
-  }
-}
-function harness(t: TestContext, generate: Generator = fake) {
+function harness(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'easy-geo-ai-'))
   const delivered: Draft[] = []
-  const service = server(
-    dir,
-    17493,
-    {
-      verify: async (_, s) => s,
-      login: async () => 'test-session',
-      close: async () => {},
-      async publish(id, session, d, files, send) {
-        delivered.push(d)
-        if (id === 'kuaishou' && delivered.filter((x) => x.platforms.includes(id)).length === 1)
-          throw new StepError('模拟失败')
-        send()
-        return session
-      },
+  const service = server(dir, 17493, {
+    verify: async (_, s) => s,
+    login: async () => 'test-session',
+    close: async () => {},
+    async publish(id, session, d, files, send) {
+      delivered.push(d)
+      if (id === 'kuaishou' && delivered.filter((x) => x.platforms.includes(id)).length === 1)
+        throw new StepError('模拟失败')
+      send()
+      return session
     },
-    generate,
-  )
+  })
   const { app, store, queue } = service
   t.after(async () => {
     await app.close()
@@ -98,36 +80,9 @@ test('field catalog covers every supported combination and separates recommendat
   assert.ok(unmanaged.includes('定时发布'))
   assert.equal((await api('options?kind=article&platform=douyin')).statusCode, 400)
 })
-test('model input is text only, regeneration preserves unrelated fields and explicit settings', async (t) => {
-  const { api, id, store } = harness(t)
-  const d = {
-    ...video,
-    media: [id],
-    biliDeclaration: '含AI生成内容',
-    biliCategory: '动画',
-    variants: { bilibili: { biliCover: 3, biliCategory: '美食' }, douyin: { title: '人工修改' } },
-  }
-  const r = await api('ai/generate?platform=bilibili', d)
-  assert.equal(r.statusCode, 200, r.body)
-  const { draft, errors } = r.json()
-  assert.deepEqual(errors, [])
-  assert.equal(draft.variants.douyin.title, '人工修改')
-  assert.equal(draft.variants.bilibili.biliCover, 3)
-  assert.equal(draft.variants.bilibili.biliCategory, '动画')
-  assert.equal(draft.biliDeclaration, d.biliDeclaration)
-  assert.equal(store.history().length, 0)
-  assert.equal(store.drafts().length, 0)
-  assert.equal((await api('ai/generate?platform=weibo', d)).statusCode, 400)
-})
-test('generated drafts can be incomplete, cannot issue commands or provide declarations', async (t) => {
-  const { api, store } = harness(t, async () => ({
-    title: '自动',
-    body: '内容',
-    tags: ['视频'],
-    biliDeclaration: '内容无需标注',
-    platforms: ['weibo'],
-  }))
-  assert.equal((await api('ai/generate', video)).statusCode, 422)
+test('external drafts cannot override declarations or add unselected targets', async (t) => {
+  const { api, store } = harness(t)
+  assert.equal((await api('ai/generate', video)).statusCode, 404)
   for (const variants of [
     { bilibili: { biliDeclaration: '内容无需标注' } },
     { douyin: { biliCategory: '音乐' } },
@@ -138,24 +93,7 @@ test('generated drafts can be incomplete, cannot issue commands or provide decla
     assert.equal((await api('check', { ...video, variants })).statusCode, 400)
   }
   assert.equal(store.history().length, 0)
-  await assert.rejects(generateVariants({ ...video, brief: '字'.repeat(3501) }, targets, fake), /3500/)
 })
-test('a duplicate title receives a targeted rewrite without resending other platform text', async () => {
-  const calls: string[] = []
-  const { draft } = await generateVariants(video, targets.slice(0, 2), async (system, input) => {
-    assert.doesNotMatch(system + input, /只属于抖音的内容/)
-    calls.push(system)
-    return {
-      title: calls.length === 3 ? '一抹余晖' : '日落',
-      body: calls.length === 1 ? '只属于抖音的内容' : '江面',
-      tags: ['晚霞'],
-    }
-  })
-  assert.equal(calls.length, 3)
-  assert.equal(draft.variants.douyin?.title, '日落')
-  assert.equal(draft.variants.xiaohongshu?.title, '一抹余晖')
-})
-
 test('per-platform limits are applied after merging shared and independent fields', async (t) => {
   const { api } = harness(t)
   const payload = {
@@ -186,13 +124,28 @@ test('per-platform limits are applied after merging shared and independent field
 })
 test('preview, SQLite, queue and failed delivery retries use the same platform-specific copy', async (t) => {
   const { api, settle, delivered, store, id } = harness(t)
-  const result = (await api('ai/generate', { ...video, media: [id] })).json()
-  assert.deepEqual(result.errors, [])
-  assert.equal(result.draft.biliDeclaration, '内容无需标注')
+  const result = {
+    draft: {
+      ...video,
+      media: [id],
+      variants: Object.fromEntries(
+        targets.map((p) => [
+          p,
+          {
+            title: specFor(p, 'video').name + '的日落',
+            body: '日落',
+            tags: ['日落'],
+            ...(p === 'bilibili' ? { biliCategory: '音乐' } : {}),
+          },
+        ]),
+      ),
+    },
+  }
+  assert.equal((await api('check', result.draft)).json().ok, true)
   assert.equal((await api('jobs', { ...result.draft, biliDeclaration: '无效值' })).statusCode, 400)
   const d = { ...result.draft, biliDeclaration: '含AI生成内容' }
   assert.equal((await api('drafts', d, 'PUT')).statusCode, 200)
-  assert.deepEqual((await api('drafts')).json().drafts[0], d)
+  assert.deepEqual((await api('drafts')).json().drafts[0], JSON.parse(JSON.stringify(d)))
   assert.equal(store.history().length, 0)
   const check = (await api('check', d)).json()
   assert.equal(check.ok, true)
@@ -210,18 +163,16 @@ test('preview, SQLite, queue and failed delivery retries use the same platform-s
     assert.equal(sent.biliDeclaration, p === 'bilibili' ? d.biliDeclaration : undefined)
   }
 })
-test('article generation supports summaries, categories and strict confirmation boundaries', async () => {
+test('external articles support summaries, categories and strict confirmation boundaries', async () => {
   const d: Draft = {
     ...blank('article'),
     body: '开发工具使用记录',
     platforms: ['csdn', 'juejin', 'zhihu'],
   }
-  const { draft } = await generateVariants(d, d.platforms, async (system, input, format) => {
-    const keys = Object.keys((format as { properties: object }).properties)
-    return Object.fromEntries(
-      keys.map((k) => [k, k === 'tags' ? ['工具'] : k === 'category' ? '开发工具' : '技术笔记']),
-    )
-  })
+  const draft: Draft = {
+    ...d,
+    variants: { juejin: { category: '开发工具' }, csdn: { summary: '技术笔记' } },
+  }
   assert.equal(resolved(draft, 'juejin').category, '开发工具')
   assert.equal(resolved(draft, 'csdn').summary, '技术笔记')
   assert.equal(resolved(draft, 'zhihu').summary, undefined)
@@ -256,7 +207,7 @@ test('missing declarations inherit defaults while explicit choices and opt-outs 
   assert.equal(v.previews.douyin.biliDeclaration, undefined)
   assert.equal(store.history().length, 0)
 })
-test('writing UI generates, edits, restores, and reloads drafts without sending jobs', async (t) => {
+test('platform settings UI edits, restores, and reloads drafts without sending jobs', async (t) => {
   const { app, store } = harness(t)
   const base = await app.listen({ host: '127.0.0.1', port: 17493 })
   const browser = await launch()
@@ -269,26 +220,24 @@ test('writing UI generates, edits, restores, and reloads drafts without sending 
   const dialog = p.locator('#workflow > .flow-page:visible')
   await p.goto(base)
   await click('全选已登录')
-  await click('AI 分平台写稿')
-  await dialog.getByLabel('创作说明').fill('日落剪影')
-  await click('生成全部文案')
-  await dialog.getByText(/已生成/).waitFor()
+  await click('分平台设置')
   await click('哔哩哔哩')
-  assert.equal(await dialog.getByLabel('分区', { exact: true }).inputValue(), '音乐')
+  await dialog.getByLabel('分区', { exact: true }).selectOption('音乐')
   assert.equal(await dialog.getByLabel('创作声明', { exact: true }).inputValue(), '内容无需标注')
   await dialog.getByLabel('推荐封面', { exact: true }).selectOption('3')
   await dialog.getByLabel('标题', { exact: true }).fill('手动修改标题')
   await click('小红书')
+  await dialog.getByLabel('标题', { exact: true }).fill('测试标题')
   await click('恢复共用稿')
   assert.equal(await dialog.getByLabel('标题', { exact: true }).inputValue(), '')
-  await click('仅重写当前平台')
+  await dialog.getByLabel('标题', { exact: true }).fill('另一份标题')
   await dialog.getByText('独立文案', { exact: true }).waitFor()
   await click('应用到工作台')
   await click('保存草稿')
   await p.getByText(/已保存视频/).waitFor()
   await p.reload()
-  await p.getByText(/4 个平台使用独立文案/).waitFor()
-  await click('AI 分平台写稿')
+  await p.getByText(/2 个平台使用独立文案/).waitFor()
+  await click('分平台设置')
   await click('哔哩哔哩')
   assert.equal(await dialog.getByLabel('标题', { exact: true }).inputValue(), '手动修改标题')
   assert.equal(await dialog.getByLabel('推荐封面', { exact: true }).inputValue(), '3')

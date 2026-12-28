@@ -14,14 +14,8 @@ import { canonicalLink } from '../src/workspace/ledger.ts'
 import { videoResult } from '../src/platforms/videoChecks.ts'
 import type { Driver } from '../src/browser.ts'
 import { BufferClient } from '../src/buffer.ts'
-import type { Generator } from '../src/ai.ts'
 
-function fixture(
-  t: TestContext,
-  driver: Partial<Driver> = {},
-  generate?: Generator,
-  buffer?: BufferClient,
-) {
+function fixture(t: TestContext, driver: Partial<Driver> = {}, buffer?: BufferClient) {
   const dir = mkdtempSync(join(tmpdir(), 'geo-workspace-'))
   const calls: { session: string; body: string }[] = []
   const service = server(
@@ -38,7 +32,6 @@ function fixture(
       },
       ...driver,
     },
-    generate,
     buffer,
   )
   const headers = {
@@ -202,14 +195,10 @@ test('long receipt IDs, unsafe links and real markdown image positions', () => {
   assert.deepEqual(mediaIds({ ...blank('article'), body }), [a, b])
 })
 test('immutable drafts, concurrent edits, locked facts and works linked to the frozen revision', async (t) => {
-  const { request } = fixture(t, {}, async (_s, _i, schema) =>
-    Object.fromEntries(
-      Object.keys((schema as any).properties).map((k) => [k, k === 'tags' ? ['标签'] : '修改为 9.0']),
-    ),
-  )
+  const { request } = fixture(t)
   const rev = await request('documents', { content: post, locks: ['3.0'] })
   const path = 'documents/' + rev.doc + '/revisions'
-  await request('revisions/' + rev.id + '/suggest', { platform: 'weibo' }, 422)
+  await request('revisions/' + rev.id + '/suggest', { platform: 'weibo' }, 404)
   const v = await request(path, { baseRevisionId: rev.id, content: { ...post, body: '另一个版本' } })
   await request(path, { baseRevisionId: rev.id, content: post }, 409)
   assert.equal((await request('revisions/' + rev.id)).content.body, post.body)
@@ -344,7 +333,7 @@ test('Buffer reservation, concurrency, network ambiguity and late link use the o
     },
     async (value) => value,
   )
-  const { request, store, wait } = fixture(t, {}, undefined, buffer)
+  const { request, store, wait } = fixture(t, {}, buffer)
   store.setAccount(
     'x',
     'connected',
@@ -589,21 +578,6 @@ test('draft recovery is separate, protects referenced media and rejects stale de
   await request(path + '?updated=' + saved.updated, undefined, 200, 'DELETE')
   await request('assets/' + media, undefined, 200, 'DELETE')
   assert.equal((await request('recoveries')).length, 0)
-})
-test('per-platform rewrite highlights new numbers and URLs without overwriting the original', async (t) => {
-  let prompt = ''
-  const { request } = fixture(t, {}, async (_system, input) => {
-    prompt = input
-    return { body: '更新到 4.0，详情见 https://example.com/new', tags: ['工具'] }
-  })
-  const rev = await request('documents', { content: post })
-  const idea = await request('revisions/' + rev.id + '/suggest', {
-    platform: 'weibo',
-    instruction: '说明更新内容',
-  })
-  assert.match(prompt, /说明更新内容/)
-  assert.deepEqual(idea.checks, ['请核对新增数字 4.0', '请核对新链接 https://example.com/new'])
-  assert.equal((await request('revisions/' + rev.id)).content.body, post.body)
 })
 test('weekly recurring dispatch, DST rejection, schedule conflicts and atomic bulk validation', async (t) => {
   const { request, calls } = fixture(t)

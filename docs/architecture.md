@@ -1,11 +1,11 @@
 # Easy GEO 应用架构
 
-应用在 Windows、macOS 或 Linux 上以单用户模式运行。React 工作台、命令行和 Skill 共用本机 Fastify 接口，所有外部写入在服务端校验后执行。保持单进程 SQLite 队列，避免为了本机排期而引入独立服务器。功能文件按下列边界独立维护。
+应用在 Windows、macOS 或 Linux 上以单用户模式运行。React 工作台、命令行、MCP 和 Skill 共用本机 Fastify 接口，所有外部写入在服务端校验后执行。保持单进程 SQLite 队列，避免为了本机排期而引入独立服务器。功能文件按下列边界独立维护。
 
 | 模块 | 职责 | 设计与验收 |
 | --- | --- | --- |
 | 投递 | 确认快照、回执、防重与人工核实 | [发布与核实](modules/delivery.md) |
-| 内容 | 选题、版本、锁定事实、图片与排版 | [内容库](modules/library.md) |
+| 内容 | 历史草稿、文件引用和平台适配 | [内容库](modules/library.md) |
 | 账号 | 会话隔离、登录代次和分组 | [账号管理](modules/accounts.md) |
 | 日历 | 计划预览、到期领取和远端预约 | [发布日历](modules/calendar.md) |
 
@@ -20,7 +20,7 @@
 
 保留旧表及请求编号。新增表以迁移版本管理，升级前做一致备份。涉及多张表的领取、快照和状态变化使用短事务，网络和浏览器工作在事务外。进程停止先关闭定时器再等待正在执行的任务。数据库及上传副本只供本机当前用户，避免向日志或接口输出凭据。
 
-现有任务按 job 和 platform 找目标，多账号批次拆成多个子任务。历史投递没有身份凭据时不从当前账号推断。文案、素材和发布记录按本机明文管理。真实站点和外部模型需按使用者的授权范围操作。验收区分纯离线、模拟网络和真实平台，详见[实施指南](implementation-guide.md)。
+现有任务按 job 和 platform 找目标，多账号批次拆成多个子任务。历史投递没有身份凭据时不从当前账号推断。文案、素材和发布记录按本机明文管理。真实站点需按使用者的授权范围操作。验收区分纯离线、模拟网络和真实平台，详见[实施指南](implementation-guide.md)。
 
 ## 文件与调用方向
 
@@ -32,7 +32,7 @@
 
 ## 工作台与后台任务
 
-[稿件解析及预检](../src/workspace/draft.ts)、[平台登录和生成](../src/workspace/platform-routes.ts)、[上传与文件签名检查](../src/workspace/uploads.ts)、[发布与重试](../src/workspace/jobs.ts)独立注册。服务入口组装依赖，管理监听、鉴权、错误响应和关闭顺序。[发布引导](../web/workspace/Guide.tsx)负责定位编辑区域、调用预检、显示平台定稿和重复提示。预检不会创建任务。修改稿件后需重新核对。
+[稿件解析及预检](../src/workspace/draft.ts)、[平台登录和字段查询](../src/workspace/platform-routes.ts)、[上传与文件签名检查](../src/workspace/uploads.ts)、[发布与重试](../src/workspace/jobs.ts)独立注册。服务入口组装依赖，管理监听、鉴权、错误响应和关闭顺序。[发布引导](../web/workspace/Guide.tsx)负责定位编辑区域、调用预检、显示平台定稿和重复提示。预检不会创建任务。修改稿件后需重新核对。
 
 [编辑恢复](../src/workspace/recovery.ts)、[素材归类](../src/workspace/media.ts)和[账号健康](../src/workspace/health.ts)启动时分别创建附加表，使用 `CREATE TABLE IF NOT EXISTS` 兼容已有 v1 库。恢复记录和文稿一样存于本机数据库。
 

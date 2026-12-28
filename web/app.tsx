@@ -32,7 +32,7 @@ import {
   Inbox,
   Hash,
   RotateCw,
-  Sparkles,
+  SlidersHorizontal,
 } from 'lucide-react'
 import {
   active,
@@ -67,6 +67,7 @@ import { Library, SaveRevision } from './workspace/Library.tsx'
 import { Audit } from './workspace/Audit.tsx'
 import { Health } from './workspace/Health.tsx'
 import { PublishPreview } from './workspace/PublishPreview.tsx'
+import { Integration } from './Integration.tsx'
 import { Guide } from './workspace/Guide.tsx'
 import { useRecovery, Restore } from './workspace/Recovery.tsx'
 import { Assets } from './workspace/Media.tsx'
@@ -87,8 +88,8 @@ const sections = [
   ['内容发布', SquarePen],
   ['平台账号', UsersRound],
   ['发布记录', History],
-  ['内容库', LibraryBig],
-  ['发布日历', CalendarDays],
+  ['历史草稿', LibraryBig],
+  ['定时任务', CalendarDays],
 ] as const
 const supportPage = sections.length
 const requirementsPage = supportPage + 1
@@ -478,6 +479,9 @@ function App() {
         throw Error('素材格式不匹配')
       if (photo && webSelected && list.some((f) => f.size > 16 * 1024 ** 2))
         throw Error('YouTube 社区图片每张不能超过 16 MB')
+      if (list.some((f) => !f.size)) throw Error('所选文件为空，请重新选择')
+      if (video && !asCover && bufferTargets.length && list[0].size > 1024 ** 3)
+        throw Error('Buffer 视频上限 1 GB')
       if (list.some((f) => f.size > (video && !asCover ? 2048 : 20) * 1024 ** 2))
         throw Error('素材超过大小限制')
       const ids = video ? [] : [...d.media]
@@ -671,7 +675,7 @@ function App() {
           ) : null}
           {!manage && viaBuffer && !checked && (id !== 'youtube' || video) && (
             <button className="link" disabled={busy || loading} onClick={() => toggle(id)}>
-              选用写稿
+              选择平台
             </button>
           )}
           {!manage && checked && (
@@ -702,7 +706,7 @@ function App() {
           <span>Easy GEO</span>
         </button>
         <nav aria-label="主导航">
-          {sections.map(([text, Icon], i) => (
+          {sections.slice(0, 3).map(([text, Icon], i) => (
             <button key={text} aria-current={page === i ? 'page' : undefined} onClick={() => setPage(i)}>
               <Icon size={17} />
               <span>{text}</span>
@@ -723,7 +727,7 @@ function App() {
           </button>
           <button onClick={() => setDocs(true)}>
             <Terminal size={16} />
-            AI / API
+            外部工具接入
           </button>
         </div>
         <div className="service">
@@ -773,7 +777,7 @@ function App() {
             {page === 0 && (
               <small role="status">
                 {recovery.messages[kind] ||
-                  (loading ? '读取草稿中…' : current ? '已载入内容库稿件' : '本机草稿')}
+                  (loading ? '读取草稿中…' : current ? '已载入历史草稿' : '本机草稿')}
               </small>
             )}
           </div>
@@ -851,6 +855,27 @@ function App() {
                       <UsersRound size={16} />
                       多账号与分组
                     </button>
+                  </>
+                )}
+                {(page === 2 || page === 3 || page === 4) && (
+                  <>
+                    {page !== 2 && (
+                      <button className="secondary" onClick={() => setPage(2)}>
+                        返回发布记录
+                      </button>
+                    )}
+                    {page !== 3 && (
+                      <button className="secondary" onClick={() => setPage(3)}>
+                        <LibraryBig size={15} />
+                        历史草稿
+                      </button>
+                    )}
+                    {page !== 4 && (
+                      <button className="secondary" onClick={() => setPage(4)}>
+                        <CalendarDays size={15} />
+                        定时任务
+                      </button>
+                    )}
                   </>
                 )}
                 {page === 2 && (
@@ -948,37 +973,6 @@ function App() {
                     }}
                   />
                 )}
-                {kind !== 'post' && (
-                  <label className="editor-title">
-                    {video ? '视频标题' : photo ? '图文标题' : '文章标题'}
-                    {(!selected.length ||
-                      sharedTitle.some((id) =>
-                        specs
-                          .find((s) => s.id === id)
-                          ?.fields.some((f) => f.key === 'title' && f.required),
-                      )) && <b>*</b>}
-                    <div className="input">
-                      <input
-                        value={d.title}
-                        placeholder="输入标题"
-                        maxLength={100}
-                        onChange={(e) => update({ title: e.target.value })}
-                      />
-                      <small className={Array.from(d.title).length > maxTitle ? 'warn' : ''}>
-                        {Array.from(d.title).length} / {maxTitle}
-                      </small>
-                    </div>
-                    {specs.map((s) => {
-                      const title = s.fields.find((f) => f.key === 'title')
-                      return title?.min && sharedTitle.includes(s.id) ? (
-                        <p key={s.id} className="platform-hint">
-                          {s.name}
-                          {title.label} · {title.min}–{title.max} 字
-                        </p>
-                      ) : null
-                    })}
-                  </label>
-                )}
                 {(video || photo) && (
                   <>
                     <div className="section-title media-label">
@@ -987,7 +981,7 @@ function App() {
                       </span>
                       <button className="link" onClick={() => pop('assets')}>
                         <ImagePlus size={14} />
-                        素材与排版
+                        已上传文件
                       </button>
                     </div>
                     <div className={photo && d.media.length ? 'thumb-grid' : 'uploads'}>
@@ -1022,7 +1016,7 @@ function App() {
                             <CloudUpload size={29} strokeWidth={1.8} />
                           </span>
                           <strong>
-                            <em>上传{video ? '视频' : '图片'}</em>
+                            <em>点击上传{video ? '视频' : '图片'}</em>，或拖放文件到这里
                           </strong>
                           <small>
                             {video
@@ -1100,6 +1094,37 @@ function App() {
                       })}
                     </div>
                   </>
+                )}
+                {kind !== 'post' && (
+                  <label className="editor-title">
+                    {video ? '视频标题' : photo ? '图文标题' : '文章标题'}
+                    {(!selected.length ||
+                      sharedTitle.some((id) =>
+                        specs
+                          .find((s) => s.id === id)
+                          ?.fields.some((f) => f.key === 'title' && f.required),
+                      )) && <b>*</b>}
+                    <div className="input">
+                      <input
+                        value={d.title}
+                        placeholder="输入标题"
+                        maxLength={100}
+                        onChange={(e) => update({ title: e.target.value })}
+                      />
+                      <small className={Array.from(d.title).length > maxTitle ? 'warn' : ''}>
+                        {Array.from(d.title).length} / {maxTitle}
+                      </small>
+                    </div>
+                    {specs.map((s) => {
+                      const title = s.fields.find((f) => f.key === 'title')
+                      return title?.min && sharedTitle.includes(s.id) ? (
+                        <p key={s.id} className="platform-hint">
+                          {s.name}
+                          {title.label} · {title.min}–{title.max} 字
+                        </p>
+                      ) : null
+                    })}
+                  </label>
                 )}
                 {needsCover.length > 0 && (
                   <div className="cover-slot">
@@ -1252,35 +1277,24 @@ function App() {
                     )
                   }),
                 )}
-                <div className="rewrite-box">
-                  <button
-                    className="primary"
-                    onClick={() =>
-                      selected.length ? setWriting(selected[0]) : toast('请先选择要写稿的平台')
-                    }
-                  >
-                    <Sparkles size={16} />
-                    AI 分平台写稿
-                  </button>
-                  {independent.length > 0 && <small>{independent.length} 个平台使用独立文案</small>}
-                </div>
                 <div className="ws-tools">
+                  {!!selected.length && (
+                    <button onClick={() => setWriting(selected[0])}>
+                      <SlidersHorizontal size={15} />
+                      分平台设置
+                    </button>
+                  )}
+                  {independent.length > 0 && <small>{independent.length} 个平台使用独立文案</small>}
                   <button onClick={() => pop('save')}>
                     <FolderPlus size={15} />
-                    {current ? '保存新版本' : '存入内容库'}
+                    {current ? '保存新版本' : '另存草稿'}
                   </button>
                   {article && (
                     <button onClick={() => pop('assets')}>
                       <ImagePlus size={15} />
-                      素材与排版
+                      已上传文件
                     </button>
                   )}
-                  <button
-                    onClick={() => openDirect(networks.find((p) => selected.includes(p)) ?? 'youtube')}
-                  >
-                    <ArrowUpRight size={15} />
-                    转到海外直连
-                  </button>
                   <button onClick={clear}>
                     <Trash2 size={14} />
                     清空
@@ -1777,7 +1791,7 @@ function App() {
                     source: versions[k]?.source || '载入其他稿件前另存',
                   })
                   applyRevision(incoming)
-                  toast('原编辑已另存到内容库，新稿件已载入')
+                  toast('原编辑已另存到历史草稿，新稿件已载入')
                 })
               }
             >
@@ -1803,7 +1817,6 @@ function App() {
       )}
       {panel === 'assets' && (
         <Assets
-          layout={update}
           d={d}
           close={() => pop('')}
           apply={(patch, m) => {
@@ -1875,7 +1888,6 @@ function App() {
           initial={d}
           accounts={checkAccounts}
           media={media}
-          generate={(draft, p) => api('ai/generate' + (p ? '?platform=' + p : ''), 'POST', draft)}
           close={() => setWriting(undefined)}
           apply={(draft) => {
             update(draft)
@@ -1885,9 +1897,8 @@ function App() {
         />
       )}
       {docs && (
-        <Panel title="AI 与 API 接入" close={() => setDocs(false)}>
-          <h3>AI 技能</h3>
-          <code>$easy-geo</code>
+        <Panel title="外部工具接入" close={() => setDocs(false)}>
+          <Integration />
           <h3>本地 REST API</h3>
           <div className="endpoint">
             <code>{base}</code>

@@ -67,7 +67,7 @@ test(
     })
     const port = 17726,
       host = '127.0.0.1:' + port
-    const s = server(root, port, undefined, undefined, undefined, {
+    const s = server(root, port, undefined, undefined, {
       studio,
       protect: async (value) => {
         if (simulateSaveError) throw new Error('Simulated storage error')
@@ -257,7 +257,7 @@ test('expired Studio reconnect keeps the bound profile and generation and refuse
     }
   })
   const port = 17667
-  const s = server(root, port, undefined, undefined, undefined, {studio, protect: async x=>x})
+  const s = server(root, port, undefined, undefined, {studio, protect: async x=>x})
   const headers = {host:'127.0.0.1:'+port, authorization: 'Bearer ' + readFileSync(join(root,'api-token'),'utf8').trim()}
   const call = async (path='', payload?: object, status=200)=>{
     const res=await s.app.inject({method:payload?'POST':'GET',url:'/api/direct'+path,headers,payload})

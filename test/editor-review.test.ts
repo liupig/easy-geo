@@ -108,7 +108,7 @@ test(
     await fixture(native)
     const dir = mkdtempSync(join(tmpdir(), 'geo-review-')),
       port = 17896
-    const svc = server(dir, port, undefined, undefined, undefined, {
+    const svc = server(dir, port, undefined, undefined, {
       protect: async (s) => s,
       browser: {
         login: async () => ({ state: 'fake', account: { id: channel, label: 'Private fixture' } }),

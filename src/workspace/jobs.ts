@@ -4,6 +4,17 @@ import { platform, type Context } from './context.ts'
 import { Problem } from '../store.ts'
 import { caption, mediaIds, modeFor, specFor, resolved } from '../shared.ts'
 export function jobRoutes({ app, store, queue, draft, validate }: Context) {
+  // Bind external preflight to the exact payload and connected identities, never the session bytes.
+  function snapshot(d: ReturnType<typeof draft>) {
+    return digest([
+      d,
+      d.platforms.map((p) =>
+        p === 'youtube' && d.youtubeWeb
+          ? store.ledger.account(p, store.ledger.youtubeSlot(d.youtubeWeb)).generation
+          : store.account(p).generation,
+      ),
+    ])
+  }
   async function validateNow(d: ReturnType<typeof draft>) {
     const errors = validate(d)
     if (d.youtubeWeb && !errors.length) {
@@ -33,6 +44,7 @@ export function jobRoutes({ app, store, queue, draft, validate }: Context) {
       errors = await validateNow(d)
     return {
       ok: !errors.length,
+      snapshot: errors.length ? undefined : snapshot(d),
       duplicates: d.platforms.flatMap((p) => {
         const dup = store.ledger.duplicate(
           d,
@@ -72,6 +84,9 @@ export function jobRoutes({ app, store, queue, draft, validate }: Context) {
     }
     const repeat = req.headers['x-confirm-repeat'] === 'yes'
     const job = atomic(store.db, () => {
+      const checked = req.headers['x-checked-draft']
+      if (checked !== undefined && checked !== snapshot(d))
+        throw new Problem('预检后稿件或账号已改变，请重新预检', 409)
       const duplicates = d.platforms.flatMap((p) => {
         const match = store.ledger.duplicate(
           d,

@@ -192,7 +192,7 @@ function harness(t: TestContext) {
   const { net, calls, control } = mock()
   const dir = mkdtempSync(join(tmpdir(), 'easy-geo-direct-'))
   const webCalls: string[] = []
-  const s = server(dir, testPort, undefined, undefined, undefined, {
+  const s = server(dir, testPort, undefined, undefined, {
     net,
     protect: async (v, decrypt) =>
       decrypt ? Buffer.from(v, 'base64').toString() : Buffer.from(v).toString('base64'),

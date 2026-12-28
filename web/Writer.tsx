@@ -1,7 +1,6 @@
-import { approve } from './workspace/Flow.tsx'
 import { Flow } from './workspace/Flow.tsx'
 import { useState } from 'react'
-import { Sparkles, LoaderCircle, X, RotateCcw, PencilLine, Check, AlertCircle } from 'lucide-react'
+import { ListChecks, X, RotateCcw, AlertCircle } from 'lucide-react'
 import {
   issues,
   caption,
@@ -23,7 +22,6 @@ type Props = {
   platform?: Platform
   accounts: Account[]
   media: Media[]
-  generate: (draft: Draft, target?: Platform) => Promise<{ draft: Draft; model: string }>
   close: () => void
   apply: (draft: Draft) => void
 }
@@ -37,33 +35,15 @@ export function setCategory(d: Draft, id: Platform, key: 'category' | 'biliCateg
   return { ...d, [key]: value, variants }
 }
 
-import { CopyChecks } from './workspace/CopyChecks.tsx'
-import { reviewCopy } from '../src/workspace/copy-check.ts'
-export function Writer({ initial, platform, accounts, media, generate, close, apply }: Props) {
+export function Writer({ initial, platform, accounts, media, close, apply }: Props) {
   const [d, setDraft] = useState(initial)
   const [id, select] = useState(platform ?? initial.platforms[0])
   const [tags, setTags] = useState<Partial<Record<Platform, string>>>({})
-  const [busy, setBusy] = useState(false)
-  const [model, setModel] = useState('')
   const [error, setError] = useState('')
   const spec = specFor(id, d.kind, !!d.youtubeWeb)
   const draft = resolved(d, id)
   const text = caption(spec, draft)
   const errors = issues(d, accounts, media)
-  async function write(target?: Platform) {
-    setBusy(true)
-    setError('')
-    try {
-      const result = await generate(d, target)
-      setDraft({ ...result.draft, brief: d.brief })
-      setModel(result.model)
-      setTags(target ? { ...tags, [target]: undefined } : {})
-    } catch (e) {
-      setError((e as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
   function reset() {
     const variants = { ...d.variants }
     delete variants[id]
@@ -168,60 +148,21 @@ export function Writer({ initial, platform, accounts, media, generate, close, ap
     )
   }
   return (
-    <Flow
-      title="AI 分平台写稿"
-      writer
-      close={() => {
-        if (!busy) close()
-      }}
-    >
+    <Flow title="分平台设置" writer close={close}>
       <div className="writer-title">
-        <Sparkles size={21} />
-        <h2 id="writer-title">AI 分平台写稿</h2>
+        <ListChecks size={21} />
+        <h2 id="writer-title">分平台设置</h2>
         <small>
           {kinds[d.kind]} · {d.platforms.length} 个平台
         </small>
-        <button aria-label="放弃本次编辑" disabled={busy} onClick={close}>
+        <button aria-label="放弃本次编辑" onClick={close}>
           <X size={20} />
         </button>
       </div>
       <div className="writer-body">
         <div className="writer-source">
-          <label>
-            创作说明
-            <textarea
-              aria-label="创作说明"
-              disabled={busy}
-              value={d.brief ?? ''}
-              maxLength={3500}
-              onChange={(e) => setDraft({ ...d, brief: e.target.value })}
-              placeholder="写作要求"
-            />
-          </label>
-          {model && <CopyChecks items={reviewCopy(resolved(initial, id), draft)} />}
-          <button className="primary" disabled={busy} onClick={() => write()}>
-            {busy ? (
-              <>
-                <LoaderCircle size={17} className="spin" />
-                正在本机生成…
-              </>
-            ) : (
-              <>
-                <Sparkles size={16} />
-                生成全部文案
-              </>
-            )}
-          </button>
-          {busy ? (
-            <small role="status">正在加载模型…</small>
-          ) : (
-            model && (
-              <small className="writer-model" role="status">
-                <Check size={14} />
-                已生成 · {model}
-              </small>
-            )
-          )}
+          <strong>各平台单独设置</strong>
+          <p>未修改的字段沿用共用内容。请按实际情况核对分类、标签和声明。</p>
           {error && (
             <p role="alert" className="writer-err">
               {error}
@@ -249,18 +190,12 @@ export function Writer({ initial, platform, accounts, media, generate, close, ap
           </div>
           <div className="writer-actions">
             <strong>{d.variants?.[id] ? '独立文案' : '沿用共用稿'}</strong>
-            <button className="link" disabled={busy || !d.variants?.[id]} onClick={reset}>
+            <button className="link" disabled={!d.variants?.[id]} onClick={reset}>
               <RotateCcw size={14} />
               恢复共用稿
             </button>
-            <button className="link" disabled={busy} onClick={() => write(id)}>
-              <PencilLine size={14} />
-              仅重写当前平台
-            </button>
           </div>
-          <fieldset disabled={busy} key={id}>
-            {spec.fields.map(field)}
-          </fieldset>
+          <fieldset key={id}>{spec.fields.map(field)}</fieldset>
           {spec.provider === 'buffer' && (
             <div className="relay-preview">
               <div className="section-title">
@@ -296,22 +231,13 @@ export function Writer({ initial, platform, accounts, media, generate, close, ap
         </div>
       </div>
       <div className="writer-bottom">
-        <button className="secondary" disabled={busy} onClick={close}>
+        <button className="secondary" onClick={close}>
           取消
         </button>
         <button
           className="primary"
-          disabled={busy}
-          onClick={async () => {
-            const count = d.platforms.flatMap((p) =>
-              reviewCopy(resolved(initial, p), resolved(d, p)),
-            ).length
-            if (
-              !count ||
-              (await approve('有 ' + count + ' 处数字或链接待核对。已确认各平台内容并应用？'))
-            )
-              apply(d)
-          }}
+
+          onClick={() => apply(d)}
         >
           应用到工作台
         </button>

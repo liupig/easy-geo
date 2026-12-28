@@ -77,7 +77,7 @@ test('X login uses a private desktop profile, resumes after restart, checks owne
   const xLogin = new XLogin(dir, runtime)
   assert(xLogin.status?.canRetry)
   const port = 17725
-  const s = server(dir, port, undefined, undefined, undefined, {
+  const s = server(dir, port, undefined, undefined, {
     xLogin,
     protect: async (value) => value,
   })

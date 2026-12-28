@@ -1,4 +1,4 @@
-import {approve} from './Flow.tsx'
+import { approve } from './Flow.tsx'
 import { ArticleHtml, Crop, Details, type Asset } from './ImageTools.tsx'
 import { useState } from 'react'
 import {
@@ -68,11 +68,9 @@ export function Preview({
 export function Assets({
   d,
   apply,
-  layout,
   close,
 }: {
   d: Draft
-  layout: (part: Partial<Draft>) => void
   apply: (part: Partial<Draft>, m: Media) => void
   close: () => void
 }) {
@@ -88,7 +86,6 @@ export function Assets({
     [seconds, sec] = useState(0)
   const [filter, search] = useState(''),
     [category, sort] = useState(''),
-    [template, design] = useState(''),
     [folder, scope] = useState('')
   const visible = assets.data.filter(
     (m) =>
@@ -98,23 +95,6 @@ export function Assets({
   )
   const covers = d.platforms.filter((id) => specFor(id, d.kind).cover)
   const body = p ? resolved(d, p).body : d.body
-  const formatted =
-    template === 'lead'
-      ? body.replace(/^([^\n]+)/, '> $1\n')
-      : template === 'steps'
-        ? body
-            .split(/\n{2,}/)
-            .map((v, i) => '## 第 ' + (i + 1) + ' 步\n\n' + v)
-            .join('\n\n')
-        : template === 'divide'
-          ? body.replace(/\n{2,}/g, '\n\n---\n\n')
-          : body
-  const preview: Draft = {
-    ...d,
-    ...(p
-      ? { variants: { ...d.variants, [p]: { ...d.variants?.[p], body: formatted } } }
-      : { body: formatted }),
-  }
   const remote =
     d.kind === 'article'
       ? [
@@ -136,7 +116,7 @@ export function Assets({
     close()
   }
   return (
-    <Panel title="素材与排版" close={close}>
+    <Panel title="已上传文件" close={close}>
       {assets.error}
       {t.notice}
       <div className="ws-row">
@@ -172,29 +152,6 @@ export function Assets({
           </select>
         </label>
       </div>
-      {d.kind === 'article' && (
-        <details open>
-          <summary>排版预览</summary>
-          <div className="ws-row">
-            <select aria-label="排版模板" value={template} onChange={(e) => design(e.target.value)}>
-              <option value="">保留原排版</option>
-              <option value="lead">首段导语</option>
-              <option value="steps">分步教程</option>
-              <option value="divide">段落分隔线</option>
-            </select>
-            <button
-              disabled={!template || !body.trim() || formatted.length > 100000}
-              onClick={() => {
-                layout(p ? { variants: preview.variants } : { body: formatted })
-                design('')
-              }}
-            >
-              应用到正文
-            </button>
-          </div>
-          <Preview d={preview} platform={p} />
-        </details>
-      )}
       {remote.map((url) => (
         <div key={url} className="ws-line">
           <small>{url}</small>
@@ -258,41 +215,6 @@ export function Assets({
       {asset && (
         <>
           <b>{asset.name}</b>
-          <Details
-            key={asset.id}
-            m={asset}
-            done={async (v) => {
-              select(v)
-              await assets.reload()
-            }}
-          />
-          <div className="ws-row">
-            {[
-              [1080, 1080],
-              [1080, 1440],
-              [1080, 1920],
-              [1280, 720],
-            ].map(([a, b], i) => (
-              <button
-                key={a + 'x' + b}
-                onClick={() => {
-                  w(a)
-                  h(b)
-                }}
-              >
-                {['方形 1∶1', '竖图 3∶4', '竖屏 9∶16', '横屏 16∶9'][i]}
-              </button>
-            ))}
-            <button
-              onClick={() => {
-                sx(0.5)
-                sy(0.5)
-                z(1)
-              }}
-            >
-              重置取景
-            </button>
-          </div>
           <div className="ws-row">
             {((d.kind === 'article' && asset.kind === 'photo') ||
               ((d.kind === 'photo' || d.kind === 'video') && d.kind === asset.kind)) && (
@@ -326,104 +248,142 @@ export function Assets({
               删除素材
             </button>
           </div>
-          <div className="ws-grid">
-            <div className="ws-photo">
-              {asset.kind === 'photo' ? (
-                <Crop
-                  id={asset.id}
-                  key={asset.id}
-                  width={width}
-                  height={height}
-                  x={x}
-                  y={y}
-                  zoom={zoom}
-                  move={(a, b) => {
-                    sx(a)
-                    sy(b)
+          <details>
+            <summary>文件信息与封面处理</summary>
+            <Details
+              key={asset.id}
+              m={asset}
+              done={async (v) => {
+                select(v)
+                await assets.reload()
+              }}
+            />
+            <div className="ws-row">
+              {[
+                [1080, 1080],
+                [1080, 1440],
+                [1080, 1920],
+                [1280, 720],
+              ].map(([a, b], i) => (
+                <button
+                  key={a + 'x' + b}
+                  onClick={() => {
+                    w(a)
+                    h(b)
                   }}
-                />
-              ) : (
-                <label>
-                  截帧时间（秒）
-                  <input
-                    type="number"
-                    step=".1"
-                    min="0"
-                    value={seconds}
-                    onChange={(e) => sec(+e.target.value)}
-                  />
-                </label>
-              )}
-            </div>
-            <div className="ws-stack">
-              <div className="ws-grid">
-                <label>
-                  宽度
-                  <input type="number" value={width} onChange={(e) => w(+e.target.value)} />
-                </label>
-                <label>
-                  高度
-                  <input type="number" value={height} onChange={(e) => h(+e.target.value)} />
-                </label>
-              </div>
-              <label>
-                水平位置
-                <input
-                  type="range"
-                  min="0"
-                  max="1"
-                  step=".01"
-                  value={x}
-                  onChange={(e) => sx(+e.target.value)}
-                />
-              </label>
-              <label>
-                垂直位置
-                <input
-                  type="range"
-                  min="0"
-                  max="1"
-                  step=".01"
-                  value={y}
-                  onChange={(e) => sy(+e.target.value)}
-                />
-              </label>
-              <label>
-                放大 {zoom} 倍
-                <input
-                  type="range"
-                  min="1"
-                  max="4"
-                  step=".1"
-                  value={zoom}
-                  onChange={(e) => z(+e.target.value)}
-                />
-              </label>
+                >
+                  {['方形 1∶1', '竖图 3∶4', '竖屏 9∶16', '横屏 16∶9'][i]}
+                </button>
+              ))}
               <button
-                disabled={t.busy}
-                onClick={() =>
-                  t.run(async () => {
-                    select(
-                      await api<Media>('assets/' + asset.id + '/derive', 'POST', {
-                        width,
-                        height,
-                        x,
-                        y,
-                        zoom,
-                        seconds,
-                      }),
-                    )
-                    await assets.reload()
-                    z(1)
-                    sx(0.5)
-                    sy(0.5)
-                  })
-                }
+                onClick={() => {
+                  sx(0.5)
+                  sy(0.5)
+                  z(1)
+                }}
               >
-                生成新图片并预览
+                重置取景
               </button>
             </div>
-          </div>
+            <div className="ws-grid">
+              <div className="ws-photo">
+                {asset.kind === 'photo' ? (
+                  <Crop
+                    id={asset.id}
+                    key={asset.id}
+                    width={width}
+                    height={height}
+                    x={x}
+                    y={y}
+                    zoom={zoom}
+                    move={(a, b) => {
+                      sx(a)
+                      sy(b)
+                    }}
+                  />
+                ) : (
+                  <label>
+                    截帧时间（秒）
+                    <input
+                      type="number"
+                      step=".1"
+                      min="0"
+                      value={seconds}
+                      onChange={(e) => sec(+e.target.value)}
+                    />
+                  </label>
+                )}
+              </div>
+              <div className="ws-stack">
+                <div className="ws-grid">
+                  <label>
+                    宽度
+                    <input type="number" value={width} onChange={(e) => w(+e.target.value)} />
+                  </label>
+                  <label>
+                    高度
+                    <input type="number" value={height} onChange={(e) => h(+e.target.value)} />
+                  </label>
+                </div>
+                <label>
+                  水平位置
+                  <input
+                    type="range"
+                    min="0"
+                    max="1"
+                    step=".01"
+                    value={x}
+                    onChange={(e) => sx(+e.target.value)}
+                  />
+                </label>
+                <label>
+                  垂直位置
+                  <input
+                    type="range"
+                    min="0"
+                    max="1"
+                    step=".01"
+                    value={y}
+                    onChange={(e) => sy(+e.target.value)}
+                  />
+                </label>
+                <label>
+                  放大 {zoom} 倍
+                  <input
+                    type="range"
+                    min="1"
+                    max="4"
+                    step=".1"
+                    value={zoom}
+                    onChange={(e) => z(+e.target.value)}
+                  />
+                </label>
+                <button
+                  disabled={t.busy}
+                  onClick={() =>
+                    t.run(async () => {
+                      select(
+                        await api<Media>('assets/' + asset.id + '/derive', 'POST', {
+                          width,
+                          height,
+                          x,
+                          y,
+                          zoom,
+                          seconds,
+                        }),
+                      )
+                      await assets.reload()
+                      z(1)
+                      sx(0.5)
+                      sy(0.5)
+                    })
+                  }
+                >
+                  生成新图片并预览
+                </button>
+              </div>
+            </div>
+          </details>
         </>
       )}
     </Panel>

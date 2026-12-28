@@ -1,5 +1,7 @@
 # Easy GEO v0.2–v0.4 实施指南
 
+> 历史方案。当前版本专注于上传、平台校验和发布回执。内容创作交由外部工具完成，现行用法见[使用说明](../README.md)。
+
 2026-12-26 · 供产品设计、开发和验收使用 · [产品路线图](product-roadmap.md) · [同类产品调研](github-publishing-tools.md) · [当前功能](../README.md)
 
 **先做一条能追溯的发布记录，再围绕这条记录建内容库和发布日历。** 从一个作品链接出发，应该能查到当时的稿件版本、目标账号和投稿证据。
@@ -160,7 +162,7 @@ query ReadDelivery($input: PostInput!) {
 
 ### 2. AI 只提出差异，用户决定是否采用
 
-1. 在 [字段定义](../src/platforms/definition.ts) 保留 `owner=ai / setting / user` 分工。先从输入去除账号、凭据、未选平台、未授权素材。现有 [本机生成器](../src/ai.ts) 只读文字，合计上限 3,500 字。长文先提示分段，按标题与段落拆块，代码、表格和引用整体保留，禁止静默截断。
+1. 在 [字段定义](../src/platforms/definition.ts) 保留 `owner=ai / setting / user` 分工。先从输入去除账号、凭据、未选平台、未授权素材。旧版本机生成器（已移除） 只读文字，合计上限 3,500 字。长文先提示分段，按标题与段落拆块，代码、表格和引用整体保留，禁止静默截断。
 2. 在内容库给产品名、版本号、数字、链接、代码块和人工确认段落设置锁定项。锁定分两种，整段锁定要求原文不变，事实锁定要求数值和单位不变。若某站不允许保留指定链接，不自动删除，列为待处理冲突。
 3. 从平台选项动态生成允许修改的字段。沿用 [Ollama 结构化输出][ollama] 和 Zod 校验，让模型只返回目标站的候选字段。服务端核对允许的字段、锁定项、长度、分类、标签和声明。模型输出无法直接修改发布账号、排期或执行任何操作。
 4. 将候选稿与原稿逐段对照，标记新增的数字、名称与未经确认的事实。守住锁定项后仍需本人判断语义是否准确。提供“采用本段”“保留原稿”“只重写选中段落”。响应到达时若用户已编辑，保留候选，禁止自动覆盖。
@@ -303,7 +305,7 @@ query ReadDelivery($input: PostInput!) {
 | 02 | B 站与抖音保留作品编号，公众号保留草稿证据，Buffer 补链接 | [videoChecks.ts](../src/platforms/videoChecks.ts)、[browser.ts](../src/browser.ts)、[buffer.ts](../src/buffer.ts) | 处理先后顺序、长 ID、链接延迟、状态冲突 |
 | 03 | 记录页、核实、人工确认和防重 | [queue.ts](../src/queue.ts)、[server.ts](../src/server.ts)、[app.tsx](../web/app.tsx)、[Skill](../skills/easy-geo/SKILL.md) | R1–R5。完成后可单独发布 v0.2 |
 | 04 | 内容库、多稿与修订历史 | [store.ts](../src/store.ts)、[Writer.tsx](../web/Writer.tsx) | C1、C4，旧快捷草稿与新内容库互不覆盖 |
-| 05 | AI 差异、文章与图片转换、封面 | [ai.ts](../src/ai.ts)、[article.ts](../src/platforms/article.ts)、[shared.ts](../src/shared.ts) | C2–C5，并用真实空白编辑器验证图文顺序 |
+| 05 | AI 差异、文章与图片转换、封面 | 旧版本机生成器（已移除）、[article.ts](../src/platforms/article.ts)、[shared.ts](../src/shared.ts) | C2–C5，并用真实空白编辑器验证图文顺序 |
 | 06 | 账号身份与多目标批次 | [session.ts](../src/session.ts)、[Platforms.tsx](../web/Platforms.tsx)、[BufferConnection.tsx](../web/BufferConnection.tsx) | S1，两账号互不串用，旧接口遇到歧义停止 |
 | 07 | 到期领取、远端预约与日历 | [queue.ts](../src/queue.ts)、[buffer.ts](../src/buffer.ts)，新增调度模块和日历视图 | S2–S5，恢复后无重复执行 |
 

@@ -1,5 +1,6 @@
 import Fastify from 'fastify'
 import multipart from '@fastify/multipart'
+import { fileURLToPath } from 'node:url'
 import { join, extname } from 'node:path'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { workspace } from './workspace/index.ts'
@@ -7,7 +8,6 @@ import { directRoutes, type DirectOptions } from './direct/routes.ts'
 import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { catalog } from './shared.ts'
-import type { Generator } from './ai.ts'
 import { draft, validator } from './workspace/draft.ts'
 import { videoLimit, uploadRoutes } from './workspace/uploads.ts'
 import { jobRoutes } from './workspace/jobs.ts'
@@ -22,7 +22,6 @@ export function server(
   dir: string,
   port: number,
   driver: Driver = new BrowserDriver(),
-  generator?: Generator,
   buffer?: BufferClient,
   direct?: DirectOptions,
 ) {
@@ -94,7 +93,12 @@ export function server(
       rep.type(types[extname(file)]).send(readFileSync(join('dist', file))),
     )
   }
-  const ctx = { app, store, queue, draft, validate: validator(store), generator }
+  app.get('/api/integration', () => ({
+    node: process.execPath,
+    skill: fileURLToPath(new URL('../skills/easy-geo/', import.meta.url)),
+    script: fileURLToPath(new URL('../skills/easy-geo/scripts/geo.mjs', import.meta.url)),
+  }))
+  const ctx = { app, store, queue, draft, validate: validator(store) }
   uploadRoutes(ctx, mediaDir)
   jobRoutes(ctx)
   platformRoutes(ctx)

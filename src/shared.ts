@@ -63,7 +63,7 @@ export function issues(base: Draft, accounts: Account[], media: Media[]) {
             '」未导入，请用「导入 Markdown」匹配图片',
         )
       if (images.some((i) => !localImage(i.src) && !/^media:[a-f0-9-]{36}$/i.test(i.src)))
-        errors.push(name + ' 请先在「素材与排版」将外部图片转存到素材库')
+        errors.push(name + ' 请先在「已上传文件」将外部图片转存到素材库')
     }
     if (d.kind === 'photo' && articlePreview(d.body).images.length)
       errors.push(name + ' 图文正文仍有图片引用，请用「导入 Markdown」提取配图')

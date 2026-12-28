@@ -1,4 +1,4 @@
 interface:
   display_name: "Easy GEO"
-  short_description: "读取国内平台投稿选项，按平台写稿、校验、保存草稿和提交发布"
-  default_prompt: "用 $easy-geo 查询目标平台的投稿选项，按我提供的信息分别写稿，先给我预览。"
+  short_description: "上传已有视频、图片和文章，预检各平台投稿要求并跟踪发布回执"
+  default_prompt: "用 $easy-geo 上传我选好的文件并预检目标平台，先给我看结果，不发布。"

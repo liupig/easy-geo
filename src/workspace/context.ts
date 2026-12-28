@@ -2,7 +2,6 @@ import type { FastifyInstance } from 'fastify'
 import type { Store } from '../store.ts'
 import type { Queue } from '../queue.ts'
 import type { Draft } from '../shared.ts'
-import type { Generator } from '../ai.ts'
 import { z } from 'zod'
 import { catalog } from '../catalog.ts'
 export type Context = {
@@ -11,7 +10,6 @@ export type Context = {
   queue: Queue
   draft: (input: unknown) => Draft
   validate: (d: Draft) => string[]
-  generator?: Generator
 }
 export const platform = z.enum(catalog.map((p) => p.id))
 export const idParams = z.object({ id: z.uuid() })

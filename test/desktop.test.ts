@@ -55,7 +55,7 @@ test('desktop: multiple browser identities, stale account protection, independen
   const dir = mkdtempSync(join(tmpdir(), 'easy-geo-multi-'))
   let who = 'first'
   const sent: string[] = []
-  const s = server(dir, 17894, undefined, undefined, undefined, {
+  const s = server(dir, 17894, undefined, undefined, {
     protect: async (value) => value,
     browser: {
       login: async () => ({ state: 'session-' + who, account: { id: who, label: who } }),
@@ -156,7 +156,7 @@ test('desktop: multiple browser identities, stale account protection, independen
 test('desktop: parameter pages, inline tools and direct account selection do not launch more windows', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'easy-geo-forms-'))
   let n = 0
-  const s = server(root, 17895, undefined, undefined, undefined, {
+  const s = server(root, 17895, undefined, undefined, {
     protect: async (s) => s,
     browser: {
       login: async () => ({ state: 'isolated', account: { id: String(++n), label: 'Test ' + n } }),
@@ -215,8 +215,8 @@ test('desktop: parameter pages, inline tools and direct account selection do not
   await button('关闭').click()
   await button('内容发布').click()
   await button('文章').click()
-  await button('素材与排版').click()
-  await page.getByRole('region', { name: '素材与排版' }).waitFor()
+  await button('已上传文件').click()
+  await page.getByRole('region', { name: '已上传文件' }).waitFor()
   assert.equal(await page.locator('dialog[open],[aria-modal=true]').count(), 0)
   await page.keyboard.press('Escape')
   await page.locator('#compose-content').waitFor()
