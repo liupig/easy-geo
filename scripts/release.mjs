@@ -38,6 +38,7 @@ function copy(file) {
   copyFileSync(src, dest)
 }
 for (const file of [
+  'LICENSE',
   'package.json',
   'package-lock.json',
   'scripts/start.mjs',
@@ -45,6 +46,7 @@ for (const file of [
   'docs/desktop.md',
   'docs/publish-requirements.md',
   'skills/easy-geo/SKILL.md',
+  'skills/easy-geo/LICENSE.txt',
   'skills/easy-geo/scripts/geo.mjs',
   'skills/easy-geo/scripts/mcp.mjs',
   'skills/easy-geo/agents/openai.yaml',

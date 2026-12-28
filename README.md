@@ -2,7 +2,7 @@
 
 把已经做好的视频、图片、Markdown 文章或文字动态交给一个本机服务。你可以在网页拖入文件，也可以从其他编辑器通过 **MCP、Skill、命令行或 REST API** 调用。内容制作留在你习惯的工具里，Easy GEO 负责账号连接、文件上传、平台校验、提交和回执。无需配置模型或模型密钥。
 
-支持 Windows、macOS 和 Linux。[桌面部署](docs/desktop.md) · [29 个平台的投稿参数](docs/publish-requirements.md) · [外部工具接入](#外部工具接入)
+支持 Windows、macOS 和 Linux。[桌面部署](docs/desktop.md) · [29 个平台的投稿参数](docs/publish-requirements.md) · [外部工具接入](#外部工具接入) · [MIT 许可证](LICENSE)
 
 **验证范围**　请查看当前工作区的[支持与验收](http://127.0.0.1:17321/#support)和[投稿参数](http://127.0.0.1:17321/#requirements/douyin)。官网入口检查、模拟测试、真实回执和公开可见状态分别记录。平台登录、额外声明、风控或权限变化都可能阻止投稿。
 
@@ -10,9 +10,11 @@
 
 ## 开始使用
 
-安装 Node.js 22.15+ 和 Chrome 或 Edge。Windows 双击 `start.cmd`，macOS 或 Linux 执行 `sh start.sh`，首次启动会安装依赖。也可以在项目目录运行以下命令。
+安装 Node.js 22.15+ 和 Chrome 或 Edge。下载并解压[源码](https://github.com/liupig/easy-geo/archive/refs/heads/main.zip)后，Windows 双击 `start.cmd`，macOS 或 Linux 执行 `sh start.sh`，首次启动会安装依赖。也可以通过 Git 克隆后启动。
 
 ```powershell
+git clone https://github.com/liupig/easy-geo.git
+cd easy-geo
 npm ci
 npm start
 ```
@@ -155,5 +157,9 @@ Invoke-RestMethod -Uri "$base/check" -Method Post -Headers $headers -ContentType
 2. 在[统一入口](src/platforms/index.ts) 导入模块并加入 adapters。平台 ID 会写入本地账号、任务和草稿，发布后保持稳定。目录、API、前端、投稿选项与队列都读取这份注册表。前端构建只提取可展示的元数据。复用现有字段时无需改其他平台清单。
 3. 海外模块使用 `overseas` 定义格式和元数据，参考 [YouTube](src/platforms/youtube.ts)。渠道授权、上传、发帖及回执由 [Buffer 客户端](src/buffer.ts) 处理。国内浏览器模块的 prepare 返回最后要点击的控件。可能提前触发提交的操作必须先调用 beforePublish。仅存草稿的类型设置 mode 为 draft 并配置 draftSuccess，参照[微信公众号](src/platforms/wechat.ts)。提交前检查已有成功提示，提交后仅接受对应操作的明确回执。
 4. 在[分发测试](test/distribution.test.ts) 增加拦截全部请求的离线页面，检查实际写入值、素材、回执与失败路径。运行构建、自动化测试和公开入口检测。真实投稿需要另行获得账号与内容授权。
+
+## 开源许可
+
+Easy GEO 的项目代码、文档和 Skill 采用 [MIT 许可证](LICENSE)。分发副本时请保留版权声明和许可文本。第三方依赖、商标及图标分别遵循各自的许可和使用条款。
 
 国内平台图标取自对应站点公开的 favicon 或应用图标，海外图标来自 [Simple Icons 13.21.0](https://github.com/simple-icons/simple-icons/tree/13.21.0)，仅用于在工作台中识别平台。Easy GEO 与所列平台没有隶属关系。

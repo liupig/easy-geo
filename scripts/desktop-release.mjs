@@ -9,6 +9,7 @@ const archive = join('dist', 'easy-geo-desktop.tar.gz')
 run('tar', [
   '-czf',
   archive,
+  'LICENSE',
   'package.json',
   'package-lock.json',
   'tsconfig.json',
@@ -21,6 +22,7 @@ run('tar', [
   'scripts/doctor.ts',
   'docs/desktop.md',
   'skills/easy-geo/SKILL.md',
+  'skills/easy-geo/LICENSE.txt',
   'skills/easy-geo/agents/openai.yaml',
   'skills/easy-geo/scripts/geo.mjs',
   'skills/easy-geo/scripts/mcp.mjs',

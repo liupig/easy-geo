@@ -2,6 +2,11 @@
   "name": "easy-geo",
   "private": true,
   "version": "0.1.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/liupig/easy-geo.git"
+  },
   "type": "module",
   "engines": {
     "node": ">=22.15.0"
