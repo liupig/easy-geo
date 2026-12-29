@@ -1,10 +1,11 @@
-import { createReadStream } from 'node:fs'
+import { createReadStream, existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { lstat, mkdtemp, rm } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { z } from 'zod'
 import type { Context } from '../workspace/context.ts'
 import { Problem } from '../workspace/errors.ts'
 import { saveMedia } from '../workspace/uploads.ts'
+import { seal } from '../session.ts'
 import { cli, type Invoke } from './cli.ts'
 import {
   browse,
@@ -24,12 +25,28 @@ export type BaiduOptions = { invoke?: Invoke; token?: string; request?: typeof f
 export function baiduRoutes({ app, store }: Context, options: BaiduOptions = {}) {
   const invoke = options.invoke ?? cli(store.dir)
   const configured = options.token ?? process.env.EASY_GEO_BAIDU_ACCESS_TOKEN ?? ''
+  const grantFile = join(store.dir, 'baidu-open.sealed')
+  const grantPrefix = 'easy-geo/baidu-open/v1:'
+  let remembered = false
   let token = configured
   function access(key: string) {
     const open = openDrive(key, options.request)
     return { open, drive: files(invoke, open), writer: openWriter(key, options.request) }
   }
   let current = access(token)
+  app.addHook('onReady', async () => {
+    if (configured || !existsSync(grantFile)) return
+    remembered = true
+    try {
+      const grant = await seal(readFileSync(grantFile, 'utf8'), true)
+      if (!grant.startsWith(grantPrefix)) return
+      token = grant.slice(grantPrefix.length)
+      current = access(token)
+    } catch {
+      // A migrated or unreadable grant must not block bdpan or the rest of the app.
+      token = ''
+    }
+  })
   const mediaDir = join(store.dir, 'media')
   const confirm = z.strictObject({ confirm: z.literal(true) })
   const destination = {
@@ -44,9 +61,10 @@ export function baiduRoutes({ app, store }: Context, options: BaiduOptions = {})
     confirm: z.literal(true),
   })
   app.post('/api/baidu/open', async (req) => {
-    if (token) throw new Problem('已有开放平台授权，请先断开再连接', 409)
+    if (token || remembered) throw new Problem('已有开放平台授权，请先断开再连接', 409)
     const input = confirm
       .extend({
+        remember: z.boolean().default(false),
         token: z
           .string()
           .trim()
@@ -57,19 +75,37 @@ export function baiduRoutes({ app, store }: Context, options: BaiduOptions = {})
       .parse(req.body)
     const next = access(input.token)
     await next.open.list('', 0, 1)
-    if (token) throw new Problem('开放平台授权已更改，请刷新', 409)
+    const encrypted = input.remember
+      ? await seal(grantPrefix + input.token).catch(() => {
+          throw new Problem('本机加密失败，未保存授权。可取消勾选后临时连接。', 500)
+        })
+      : ''
+    if (token || remembered) throw new Problem('开放平台授权已更改，请刷新', 409)
+    if (encrypted) {
+      try {
+        writeFileSync(grantFile, encrypted, { flag: 'wx', mode: 0o600 })
+      } catch {
+        throw new Problem('无法保存开放平台授权，请检查本机数据目录。', 500)
+      }
+      remembered = true
+    }
     current = next
     token = input.token
     return { open: true }
   })
   app.delete('/api/baidu/open', async () => {
     if (configured) throw new Problem('请移除服务端的开放平台环境变量并重启', 409)
+    if (remembered && existsSync(grantFile)) unlinkSync(grantFile)
+    remembered = false
     current = access('')
     token = ''
     return { open: false }
   })
   app.get('/api/baidu', async () => {
-    const scope = () => ({ open: !!token, ...(token && !configured ? { temporary: true } : {}) })
+    const scope = () => ({
+      open: !!token,
+      ...(remembered ? { remembered: true } : token && !configured ? { temporary: true } : {}),
+    })
     try {
       const state = object(await invoke(['whoami']))
       const connected = state.authenticated === true && state.has_valid_token === true

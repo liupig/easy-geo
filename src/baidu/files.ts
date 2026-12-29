@@ -18,7 +18,7 @@ export type Browse = z.input<typeof browse>
 export type Entry = { name: string; path: string; key: string; dir: boolean; size: number }
 export type Listing = { items: Entry[]; more: boolean }
 export const pageSize = 100
-const invalid = () => new Problem('网盘列表格式异常，请更新 bdpan 或重新选择文件', 502)
+const invalid = () => new Problem('百度返回的文件信息不完整或与当前目录不符，请刷新列表后重试。', 502)
 const record = z.record(z.string(), z.unknown())
 export function object(value: unknown) {
   const parsed = record.safeParse(value)
@@ -86,6 +86,30 @@ function entry(raw: unknown, share: boolean, parent: string): Entry {
   return { name, key: String(key), size: Number(row.size), dir: !!dir, path }
 }
 
+// bdpan 3.9.0 reports the directory itself when a query has no matches.
+// Its --folder results can also contain just a path, with zeroed file metadata.
+// Only use such rows for navigation, and only for direct children of the requested path.
+function driveEntries(rows: unknown[], parent: string, foldersOnly: boolean): Entry[] {
+  const items: Entry[] = []
+  for (const raw of rows) {
+    const row = object(raw)
+    const path = typeof row.path === 'string' ? row.path.replace(/^\/apps\/bdpan\//, '') : ''
+    const name = row.server_filename ?? row.name ?? row.filename
+    const dir = row.isdir ?? row.is_dir
+    if (parent && path === parent && (dir === true || dir === 1) && name === parent.split('/').at(-1))
+      continue
+    if (foldersOnly && name === '' && String(row.fsid ?? row.fs_id) === '0' && row.size === 0) {
+      const leaf = path.split('/').at(-1) ?? ''
+      if (!validName(leaf) || path !== childPath(parent, leaf)) throw invalid()
+      items.push({ name: leaf, path, key: 'folder:' + path, dir: true, size: 0 })
+      continue
+    }
+    const item = entry(row, false, parent)
+    if (!foldersOnly || item.dir) items.push(item)
+  }
+  return items
+}
+
 export function files(invoke: Invoke, open: ReturnType<typeof openDrive>) {
   async function list(input: z.output<typeof browse>, foldersOnly = false): Promise<Listing> {
     const { source, path, page } = input
@@ -118,9 +142,8 @@ export function files(invoke: Invoke, open: ReturnType<typeof openDrive>) {
         String(pageSize),
       ])
       if (!Array.isArray(result)) throw invalid()
-      const items = result.map((r) => entry(r, false, path))
       return {
-        items: foldersOnly ? items.filter((item) => item.dir) : items,
+        items: driveEntries(result, path, foldersOnly),
         more: result.length === pageSize,
       }
     }

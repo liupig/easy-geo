@@ -87,6 +87,7 @@ type Connection = {
   connected: boolean
   open: boolean
   temporary?: boolean
+  remembered?: boolean
   username?: string
   error?: string
 }
@@ -260,6 +261,7 @@ export function BaiduDrive({
   const target = tab === 'share' ? 'drive' : settings.target
   const folder = target === settings.target ? settings.folder : ''
   const credential = useRef<HTMLInputElement>(null)
+  const [remember, setRemember] = useState(false)
   const [link, setLink] = useState(''),
     [pwd, setPwd] = useState('')
   const [listing, setListing] = useState<Listing>()
@@ -476,13 +478,37 @@ export function BaiduDrive({
             <BaiduLogin {...connection} />
           </div>
         )}
-        {tab === 'open' && !account.data?.open && account.data && (
+        {tab === 'open' && account.data && (account.data.temporary || account.data.remembered) && (
+          <div className="ws-between">
+            <small>
+              {!account.data.open
+                ? '本机无法解密原授权，请断开后重新连接。'
+                : account.data.remembered
+                  ? '已在本机加密保存，授权过期或撤销后需要重新连接。'
+                  : '本次为临时授权，服务重启后清除。'}
+            </small>
+            <button
+              disabled={busy}
+              onClick={() =>
+                void task.run(async () => {
+                  if (!(await approve('断开其他授权目录并清除本机保存的开放平台授权？'))) return
+                  await api('baidu/open', 'DELETE')
+                  if (settings.target === 'open') settings.disconnect()
+                  await account.reload()
+                })
+              }
+            >
+              断开其他授权目录
+            </button>
+          </div>
+        )}
+        {tab === 'open' && !account.data?.open && account.data && !account.data.remembered && (
           <div className="bd-connect ws-stack">
             <h3>浏览其他网盘目录</h3>
             <p>
               百度网盘工具的默认授权仅限「我的应用数据/bdpan」。如有百度网盘开放平台授权，可在这里连接并浏览允许访问的目录，上传还需要目标目录的写入权限。
             </p>
-            <p>授权令牌只保存在本机服务内存中，断开或重启后清除。请勿输入百度密码或浏览器 Cookie。</p>
+            <p>仅在可信设备上保存授权。请勿输入百度密码或浏览器 Cookie。</p>
             <label>
               开放平台 Access Token
               <input
@@ -493,6 +519,15 @@ export function BaiduDrive({
                 maxLength={2048}
               />
             </label>
+            <label className="ws-check">
+              <input
+                type="checkbox"
+                checked={remember}
+                disabled={busy}
+                onChange={(e) => setRemember(e.target.checked)}
+              />
+              在本机加密保存授权，重启后继续使用至令牌过期
+            </label>
             <div className="ws-row">
               <button
                 className="ws-cta"
@@ -502,7 +537,8 @@ export function BaiduDrive({
                     const token = credential.current?.value.trim()
                     if (!token) throw Error('请填写百度网盘开放平台授权令牌')
                     if (credential.current) credential.current.value = ''
-                    await api('baidu/open', 'POST', { token, confirm: true })
+                    await api('baidu/open', 'POST', { token, remember, confirm: true })
+                    setRemember(false)
                     await account.reload()
                   })
                 }
@@ -694,21 +730,6 @@ export function BaiduDrive({
             {tab === 'open' && (
               <div className="ws-between">
                 <small>开放平台授权可能属于其他账号。仅能读写百度允许访问的目录。</small>
-                {account.data?.temporary && (
-                  <button
-                    disabled={busy}
-                    onClick={() =>
-                      void task.run(async () => {
-                        if (!(await approve('断开其他授权目录并清除本机服务中的临时令牌？'))) return
-                        await api('baidu/open', 'DELETE')
-                        if (settings.target === 'open') settings.disconnect()
-                        await account.reload()
-                      })
-                    }
-                  >
-                    断开其他授权目录
-                  </button>
-                )}
               </div>
             )}
             {tab === 'share' && (

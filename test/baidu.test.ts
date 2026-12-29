@@ -1,6 +1,6 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, writeFileSync, rmSync, readdirSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -156,6 +156,57 @@ test('分享链接只预览，显式导入才转存选中的文件，保留长 I
   assert.equal(store.history().length, 0)
 })
 
+test('bdpan 3.9 的目录占位行只可用于导航，空目录自身不显示为子项目', async (t) => {
+  const self = {
+    fs_id: '123',
+    fsid: '123',
+    server_filename: '样片',
+    path: '/apps/bdpan/样片',
+    size: 0,
+    isdir: true,
+  }
+  const placeholder = {
+    fs_id: '0',
+    fsid: '0',
+    server_filename: '',
+    path: self.path,
+    size: 0,
+    isdir: false,
+  }
+  let rows: unknown[] = [placeholder]
+  const { request } = fixture(t, {
+    invoke: async (args) => {
+      assert.equal(args[0], 'ls')
+      return rows
+    },
+  })
+  const picker = { source: 'drive', foldersOnly: true }
+  assert.deepEqual((await request('baidu/list', picker)).items, [
+    { name: '样片', path: '样片', dir: true, key: 'folder:样片', size: 0 },
+  ])
+  await request('baidu/list', { source: 'drive' }, 502)
+  rows = [self]
+  for (const foldersOnly of [false, true])
+    assert.deepEqual(await request('baidu/list', { source: 'drive', path: '样片', foldersOnly }), {
+      items: [],
+      more: false,
+    })
+  rows = [{ ...placeholder, path: self.path + '/样片' }]
+  assert.equal((await request('baidu/list', { ...picker, path: '样片' })).items[0].path, '样片/样片')
+  for (const path of [
+    '/apps/bdpan/别处/文件夹',
+    '/apps/bdpan/样片/..',
+    '/apps/bdpan/样片/子项/下级',
+    '/apps/bdpan/样片/%2e%2e',
+    '/apps/else/样片/文件夹',
+  ]) {
+    rows = [{ ...placeholder, path }]
+    await request('baidu/list', { ...picker, path: '样片' }, 502)
+  }
+  rows = [{ ...self, path: self.path + '/样片', fsid: '456' }]
+  assert.equal((await request('baidu/list', { ...picker, path: '样片' })).items[0].key, '456')
+})
+
 test('上传和建目录仅接受应用内相对目录，分享转存落在所选文件夹', async (t) => {
   const { request, commands } = fixture(t)
   for (const folder of [
@@ -304,6 +355,47 @@ test('其他授权目录验证令牌、选择可写文件夹、单文件上传�
     commands.some((c) => c[0] === 'upload'),
     false,
   )
+})
+
+test('开放平台按用户选择加密保存，服务重启可用，断开后移除本机授权', async (t) => {
+  const secret = 'offline-restart-test-token'
+  const opts: BaiduOptions = {
+    token: '',
+    invoke: async () => ({ authenticated: true, has_valid_token: true }),
+    request: async (input) => {
+      const url = new URL(String(input))
+      assert.equal(url.searchParams.get('access_token'), secret)
+      return Response.json({ errno: 0, list: [] })
+    },
+  }
+  const { dir, request, app, port } = fixture(t, opts)
+  const file = join(dir, 'baidu-open.sealed')
+  await request('baidu/open', { token: secret, remember: true, confirm: true })
+  assert.ok(!readFileSync(file, 'utf8').includes(secret))
+  await app.close()
+  const headers = {
+    host: '127.0.0.1:' + port,
+    authorization: 'Bearer ' + readFileSync(join(dir, 'api-token'), 'utf8').trim(),
+  }
+  const next = server(dir, port, undefined, undefined, undefined, opts)
+  try {
+    const status = async () =>
+      (await next.app.inject({ method: 'GET', url: '/api/baidu', headers })).json()
+    assert.deepEqual(await status(), { connected: true, open: true, remembered: true })
+    const listed = await next.app.inject({
+      method: 'POST',
+      url: '/api/baidu/list',
+      headers,
+      payload: { source: 'open' },
+    })
+    assert.equal(listed.statusCode, 200)
+    const out = await next.app.inject({ method: 'DELETE', url: '/api/baidu/open', headers })
+    assert.equal(out.statusCode, 200)
+    assert.equal(existsSync(file), false)
+    assert.deepEqual(await status(), { connected: true, open: false })
+  } finally {
+    await next.app.close()
+  }
 })
 
 test('开放平台分片上传保留目标目录，校验分片并使用云端返回的校验值', async (t) => {
