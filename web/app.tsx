@@ -137,7 +137,7 @@ function parameterPlatform() {
 function linkedPage() {
   if (location.hash.startsWith('#requirements')) return requirementsPage
   if (location.hash === '#support') return supportPage
-  if (location.hash === '#accounts') return 1
+  if (location.hash === '#accounts' || location.hash === '#accounts/baidu') return 1
   return 0
 }
 function App() {
@@ -189,11 +189,16 @@ function App() {
       const target = networks.find((id) => location.hash === '#direct/' + id)
       openDirect(target)
       if (target) return
+      if (location.hash === '#accounts/baidu') {
+        history.replaceState(null, '', location.pathname + location.search + '#accounts')
+        pop('baidu-oauth')
+      }
       const next = linkedPage()
       if (next === requirementsPage) showRequirements(parameterPlatform())
       if (next) window.scrollTo(0, 0)
       showPage((old) => next || (pageHash(old) ? 0 : old))
     }
+    if (location.hash === '#accounts/baidu') move()
     window.addEventListener('hashchange', move)
     return () => window.removeEventListener('hashchange', move)
   }, [])

@@ -11,6 +11,8 @@ type Directory = {
   saved: boolean
   pending: boolean
   exchanging?: boolean
+  attemptId?: string
+  pendingUntil?: number
   temporaryClient?: boolean
   redirect: string
   id?: string
@@ -45,10 +47,13 @@ export function BaiduOAuth({
   const task = useTask()
   const appKey = useRef<HTMLInputElement>(null)
   const secret = useRef<HTMLInputElement>(null)
-  const [url, setUrl] = useState('')
+  const [link, setLink] = useState<{ url: string; attemptId?: string }>()
   const [copied, setCopied] = useState(false)
   const [edit, setEdit] = useState(false)
   const [managing, setManaging] = useState(manage)
+  useEffect(() => {
+    if (!data?.pending) setLink(undefined)
+  }, [data?.pending])
   if (!data)
     return directory.error ? (
       <p role="alert">当前服务不支持目录授权，请重启新版 Easy GEO。其他网盘入口仍可使用。</p>
@@ -57,6 +62,33 @@ export function BaiduOAuth({
     )
   const setup = !data.configured || edit
   const disabled = busy || task.busy
+  const url = link && link.attemptId === data.attemptId ? link.url : undefined
+  const callbackSettings = (
+    <>
+      <p>
+        在
+        <a href="https://pan.baidu.com/union/console/applist" target="_blank" rel="noreferrer">
+          百度网盘开放平台 ↗
+        </a>
+        的应用「安全设置」中添加以下地址，按需申请查看、下载和写入权限。
+      </p>
+      <div className="ws-row bd-callback">
+        <code>{data.redirect}</code>
+        <button
+          disabled={disabled}
+          onClick={() =>
+            void task.run(async () => {
+              await navigator.clipboard.writeText(data.redirect)
+              setCopied(true)
+            })
+          }
+        >
+          <Copy size={14} />
+          {copied ? '已复制' : '复制回调地址'}
+        </button>
+      </div>
+    </>
+  )
   function login(resume = false) {
     void task.run(async () => {
       const client =
@@ -66,8 +98,12 @@ export function BaiduOAuth({
       if (client && (!client.appKey || !client.secretKey))
         throw Error('请填写应用的 AppKey 和 SecretKey。')
       if (secret.current) secret.current.value = ''
-      const result = await api<{ url: string }>('baidu/oauth', 'POST', { confirm: true, client, resume })
-      setUrl(result.url)
+      const result = await api<{ url: string; attemptId?: string }>('baidu/oauth', 'POST', {
+        confirm: true,
+        client,
+        resume: resume || !client,
+      })
+      setLink(result)
       setEdit(false)
       setManaging(false)
       reset()
@@ -81,7 +117,7 @@ export function BaiduOAuth({
         return
       await api('baidu/oauth', 'DELETE')
       reset()
-      setUrl('')
+      setLink(undefined)
       setEdit(false)
       await reload()
     })
@@ -139,35 +175,47 @@ export function BaiduOAuth({
         </div>
       )}
       {data.pending ? (
-        <div className="ws-row">
-          {data.connected && <small>请在百度页面确认授权，完成后这里会自动更新。</small>}
-          {data.exchanging ? (
-            <small role="status">正在保存授权…</small>
-          ) : url ? (
-            <a href={url} target="_blank" rel="noreferrer">
-              打开百度授权页 ↗
-            </a>
-          ) : (
-            <button className="ws-cta" disabled={disabled} onClick={() => login(true)}>
-              <ExternalLink size={15} />
-              继续百度授权
-            </button>
+        <div className="ws-stack bd-auth-wait">
+          {!data.exchanging && (
+            <small role="status">
+              尚未收到百度回调。请在这台电脑上使用最新打开的百度页面。
+              {data.pendingUntil && (
+                <>
+                  本次登录有效至{' '}
+                  {new Date(data.pendingUntil).toLocaleTimeString('zh-CN', { hour12: false })}。
+                </>
+              )}
+            </small>
           )}
-          <button disabled={disabled} onClick={reload}>
-            检查授权状态
-          </button>
-          <button
-            disabled={disabled}
-            onClick={() =>
-              void task.run(async () => {
-                await api('baidu/oauth/cancel', 'POST', { confirm: true })
-                setUrl('')
-                await reload()
-              })
-            }
-          >
-            取消本次登录
-          </button>
+          <div className="ws-row">
+            {data.exchanging ? (
+              <small role="status">正在保存授权…</small>
+            ) : url ? (
+              <a className="bd-resume" href={url} target="_blank" rel="noreferrer">
+                继续百度授权 ↗
+              </a>
+            ) : (
+              <button className="ws-cta" disabled={disabled} onClick={() => login(true)}>
+                <ExternalLink size={15} />
+                继续百度授权
+              </button>
+            )}
+            <button disabled={disabled} onClick={reload}>
+              检查授权状态
+            </button>
+            <button
+              disabled={disabled}
+              onClick={() =>
+                void task.run(async () => {
+                  await api('baidu/oauth/cancel', 'POST', { confirm: true })
+                  setLink(undefined)
+                  await reload()
+                })
+              }
+            >
+              取消本次登录
+            </button>
+          </div>
         </div>
       ) : (
         (!data.connected || managing || data.error) && (
@@ -177,28 +225,7 @@ export function BaiduOAuth({
                 <h4>
                   <span>1</span>设置授权回调地址
                 </h4>
-                <p>
-                  在
-                  <a href="https://pan.baidu.com/union/console/applist" target="_blank" rel="noreferrer">
-                    百度网盘开放平台 ↗
-                  </a>
-                  的应用「安全设置」中添加以下地址，按需申请查看、下载和写入权限。
-                </p>
-                <div className="ws-row bd-callback">
-                  <code>{data.redirect}</code>
-                  <button
-                    disabled={disabled}
-                    onClick={() =>
-                      void task.run(async () => {
-                        await navigator.clipboard.writeText(data.redirect)
-                        setCopied(true)
-                      })
-                    }
-                  >
-                    <Copy size={14} />
-                    {copied ? '已复制' : '复制回调地址'}
-                  </button>
-                </div>
+                {callbackSettings}
                 <h4>
                   <span>2</span>填写应用凭证
                 </h4>
@@ -251,6 +278,19 @@ export function BaiduOAuth({
           </>
         )
       )}
+      {!data.exchanging &&
+        (!data.connected || data.pending || managing || data.error) &&
+        (!setup || data.pending) && (
+          <details className="bd-auth-help" key={data.error} open={!!data.error}>
+            <summary>登录后没有跳转？检查回调地址</summary>
+            <div className="bd-setup ws-stack">
+              {callbackSettings}
+              <small>
+                地址必须完全一致，末尾不加斜杠。百度端修改后可能需要一小时生效。旧页面无法继续时，请关闭旧页，从这里重新发起登录。
+              </small>
+            </div>
+          </details>
+        )}
       {task.notice}
     </div>
   )

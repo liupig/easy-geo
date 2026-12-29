@@ -32,12 +32,50 @@ const saved = credentials.extend({
 })
 type Grant = z.infer<typeof saved>
 type Client = z.infer<typeof client>
-type Pending = { state: string; client: Client; deadline: number }
+type Pending = { id: string; state: string; client: Client; deadline: number }
 export type DirectoryOptions = { request?: typeof fetch; now?: () => number; client?: Client }
 const expired = () => new Problem('目录授权已失效，请重新登录百度并选择目录。', 401)
 const changed = () => new Problem('目录授权已更改，请刷新后重试。', 409)
 const denied = () => new Problem('该目录未获授权，请在「目录授权」中重新选择范围。', 403)
 const invalid = () => new Problem('百度未返回完整的目录授权，请核对应用权限后重新登录。', 502)
+
+function authFailure(errno: unknown) {
+  const code = typeof errno === 'number' ? String(errno) : errno
+  switch (code) {
+    case '20030':
+      return new Problem(
+        '百度提示回调地址不匹配（20030）。请核对应用安全设置中的完整地址，修改后可能需要一小时生效。',
+      )
+    case '20031':
+      return new Problem('应用没有请求的网盘权限（20031）。请在百度网盘开放平台核对应用权限。')
+    case '20038':
+    case '20039':
+      return new Problem(`百度应用校验失败（${code}），请核对 AppKey 和 SecretKey。`, 401)
+    case '20034':
+    case '20036':
+      return new Problem(
+        `百度授权码无效或已过期（${code}）。请关闭旧的百度页面，重新登录并选择目录。`,
+        401,
+      )
+    case '20037':
+    case '20040':
+      return expired()
+    case '20033':
+      return new Problem('百度网盘授权服务繁忙（20033），请稍后重试。', 503)
+    default:
+      return undefined
+  }
+}
+
+// The callback is opened in a different browser tab. Never echo callback parameters there.
+function callbackError(message: string) {
+  const safe = message.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+  return `<!doctype html>
+    <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>百度网盘授权未完成 · Easy GEO</title><link rel="stylesheet" href="/app.css"></head>
+    <body class="bd-return"><main class="ws"><h1>百度网盘授权未完成</h1><p>${safe}</p>
+    <a href="/#accounts/baidu">返回网盘授权</a></main></body></html>`
+}
 
 export function inside(paths: string[], path: string) {
   return paths.some((root) => root === '/' || path === root || path.startsWith(root + '/'))
@@ -110,11 +148,8 @@ export function directoryAuth({ app, store }: Context, port: number, options: Di
         throw new Problem('暂时无法连接百度网盘授权服务，请稍后重试。', 502)
       })
     const errno = result.body?.errno
-    if (errno === 20030) throw new Problem('回调地址不匹配，请核对百度应用安全设置中的完整地址。')
-    if (errno === 20031) throw new Problem('请在百度应用后台申请所需的网盘权限。')
-    if (errno === 20038 || errno === 20039)
-      throw new Problem('百度应用校验失败，请核对 AppKey 和 SecretKey。', 401)
-    if ([20034, 20036, 20037, 20040].includes(errno)) throw expired()
+    const failure = authFailure(errno)
+    if (failure) throw failure
     if (!result.ok || errno !== 0) throw invalid()
     const data = result.body.data ?? result.body
     const parsed = credentials.extend({ expires_in: z.int().positive().max(315360000) }).safeParse({
@@ -223,6 +258,7 @@ export function directoryAuth({ app, store }: Context, port: number, options: Di
       redirect,
       connected: !!grant && !revoked,
       pending: !!(pending || exchanging),
+      ...(pending && { attemptId: pending.id, pendingUntil: pending.deadline }),
       saved: !!grant || existsSync(file),
       ...(grant &&
         !revoked && {
@@ -243,13 +279,12 @@ export function directoryAuth({ app, store }: Context, port: number, options: Di
       })
       .parse(req.body)
     if (exchanging) throw new Problem('正在完成授权，请稍候。', 409)
-    const resume =
-      input.resume && !input.client && pending && pending.deadline > now() ? pending : undefined
+    const resume = !input.client && pending && pending.deadline > now() ? pending : undefined
     const keys = resume?.client ?? input.client ?? setup ?? configured ?? grant?.client
     if (!keys) throw new Problem('请先配置百度网盘应用的 AppKey 和 SecretKey。')
     if (input.client && !grant && !configured) setup = input.client
     const state = resume?.state ?? randomBytes(32).toString('hex')
-    pending = resume ?? { state, client: keys, deadline: now() + 10 * 60000 }
+    pending = resume ?? { id: randomUUID(), state, client: keys, deadline: now() + 10 * 60000 }
     error = ''
     const url = new URL('https://pan.baidu.com/union/oauth/authorize')
     url.search = new URLSearchParams({
@@ -258,7 +293,7 @@ export function directoryAuth({ app, store }: Context, port: number, options: Di
       state,
       show_dir: '1',
     }).toString()
-    return { url: url.href }
+    return { url: url.href, attemptId: pending.id }
   })
   app.post('/api/baidu/oauth/cancel', async (req) => {
     z.strictObject({ confirm: z.literal(true) }).parse(req.body)
@@ -269,14 +304,23 @@ export function directoryAuth({ app, store }: Context, port: number, options: Di
   app.get(callback, async (req, rep) => {
     rep.header('Referrer-Policy', 'no-referrer')
     const { state, code, errno } = req.query as Record<string, unknown>
-    if (!pending || pending.state !== state || now() >= pending.deadline)
-      throw new Problem('登录请求无效或已过期，请返回 Easy GEO 重新发起授权。', 403)
+    if (!pending || pending.state !== state || now() >= pending.deadline) {
+      const message =
+        pending && now() < pending.deadline
+          ? '此页面来自另一次登录。请使用 Easy GEO 中的「继续百度授权」，当前请求仍然有效。'
+          : '此登录已过期或已结束。请返回 Easy GEO 检查连接，未连接时请重新登录。'
+      return rep.code(403).type('text/html; charset=utf-8').send(callbackError(message))
+    }
     const attempt = pending
     pending = undefined
     exchanging = attempt
     try {
-      if (errno !== undefined || typeof code !== 'string' || !code || code.length > 8192)
-        throw new Problem('百度未完成授权，请返回 Easy GEO 重试。')
+      if (errno !== undefined && errno !== '0') {
+        const number = typeof errno === 'string' && /^-?\d{1,8}$/.test(errno) ? `（${errno}）` : ''
+        throw authFailure(errno) ?? new Problem(`百度未完成授权${number}，请返回 Easy GEO 重试。`)
+      }
+      if (typeof code !== 'string' || !code || code.length > 8192)
+        throw new Problem('未收到有效的百度授权码。请重新登录并确认授权。')
       const next = await exchange(attempt.client, { code, state: attempt.state, redirect_uri: redirect })
       await save(next, () => exchanging === attempt)
       error = ''
@@ -284,7 +328,10 @@ export function directoryAuth({ app, store }: Context, port: number, options: Di
     } catch (e) {
       const problem = e instanceof Problem ? e : invalid()
       if (exchanging === attempt) error = problem.message
-      return rep.code(problem.statusCode).type('text/plain; charset=utf-8').send(problem.message)
+      return rep
+        .code(problem.statusCode)
+        .type('text/html; charset=utf-8')
+        .send(callbackError(problem.message))
     } finally {
       if (exchanging === attempt) exchanging = undefined
     }
