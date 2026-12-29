@@ -9,6 +9,7 @@ import { blank } from '../src/shared.ts'
 import { launch } from '../src/browser.ts'
 import { parseDriveJson } from '../src/baidu/cli.ts'
 import { openWriter } from '../src/baidu/open-upload.ts'
+import { baiduConsentMessage, checkCallback } from '../src/baidu/consent.ts'
 import type { BaiduOptions } from '../src/baidu/routes.ts'
 import { folderInput } from '../web/workspace/BaiduFolders.tsx'
 
@@ -337,6 +338,34 @@ test('百度旧页面不能覆盖当前授权，回调显示可恢复的错误�
   assert.equal(success.statusCode, 302)
   assert.equal((await s.request('baidu/oauth')).connected, true)
   assert.equal(exchanges, 2)
+})
+
+test('百度授权诊断只显示错误分类，回调拒绝混入不匹配的登录标识', async (t) => {
+  const s = fixture(t, { request: async () => Response.json(issued(1)) })
+  const attempt = await s.request('baidu/oauth', { confirm: true, client })
+  const url = new URL(attempt.url)
+  const state = url.searchParams.get('state')!
+  const callback = new URL(url.searchParams.get('redirect_uri')!)
+  const send = () =>
+    s.app.inject({
+      url: callback.pathname + callback.search,
+      headers: { host: callback.host },
+    })
+  assert.match(baiduConsentMessage(10201), /文件夹/)
+  assert.match(baiduConsentMessage(20030), /回调地址/)
+  assert.doesNotMatch(baiduConsentMessage('private-error'), /private/)
+  callback.searchParams.set('code', 'private-code')
+  assert.match(checkCallback(callback, state), /未携带登录标识/)
+  assert.equal((await send()).statusCode, 403)
+  callback.searchParams.set('state', state)
+  callback.searchParams.append('state', 'wrong')
+  assert.match(checkCallback(callback, state), /不匹配/)
+  assert.equal((await send()).statusCode, 403)
+  callback.searchParams.set('state', state)
+  callback.searchParams.append('state', state)
+  assert.match(checkCallback(callback, state), /重复/)
+  assert.equal((await send()).statusCode, 302)
+  assert.equal((await send()).statusCode, 403)
 })
 
 test('取消和超时的回调失效，未返回范围时授权失败，保留原连接', async (t) => {

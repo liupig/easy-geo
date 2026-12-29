@@ -16,6 +16,7 @@
     "start": "node build.mjs && tsx src/main.ts",
     "desktop": "node scripts/start.mjs",
     "doctor": "node --import tsx scripts/doctor.ts",
+    "check:baidu": "node --import tsx scripts/baidu-login-check.ts",
     "release:desktop": "node scripts/desktop-release.mjs",
     "test": "node build.mjs && tsx --test --test-concurrency=4 test/*.test.ts",
     "release:win": "node scripts/release.mjs",

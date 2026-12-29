@@ -6,6 +6,7 @@ import { seal } from '../session.ts'
 import type { Context } from '../workspace/context.ts'
 import { Problem } from '../workspace/errors.ts'
 import { pageSize, validName, type Listing } from './files.ts'
+import { baiduConsentMessage } from './consent.ts'
 
 const callback = '/baidu/oauth/callback'
 const prefix = 'easy-geo/baidu-directory/v1:'
@@ -304,7 +305,16 @@ export function directoryAuth({ app, store }: Context, port: number, options: Di
   app.get(callback, async (req, rep) => {
     rep.header('Referrer-Policy', 'no-referrer')
     const { state, code, errno } = req.query as Record<string, unknown>
-    if (!pending || pending.state !== state || now() >= pending.deadline) {
+    // The redirect URI can already carry state when the consent page appends it again.
+    // Accept only the exact expected value in both positions. Never accept mixed states.
+    const states = Array.isArray(state) ? state : [state]
+    if (
+      !pending ||
+      !states.length ||
+      states.length > 2 ||
+      states.some((value) => value !== pending?.state) ||
+      now() >= pending.deadline
+    ) {
       const message =
         pending && now() < pending.deadline
           ? '此页面来自另一次登录。请使用 Easy GEO 中的「继续百度授权」，当前请求仍然有效。'
@@ -316,8 +326,8 @@ export function directoryAuth({ app, store }: Context, port: number, options: Di
     exchanging = attempt
     try {
       if (errno !== undefined && errno !== '0') {
-        const number = typeof errno === 'string' && /^-?\d{1,8}$/.test(errno) ? `（${errno}）` : ''
-        throw authFailure(errno) ?? new Problem(`百度未完成授权${number}，请返回 Easy GEO 重试。`)
+        const number = typeof errno === 'string' && /^-?\d{1,8}$/.test(errno) ? Number(errno) : undefined
+        throw authFailure(errno) ?? new Problem(baiduConsentMessage(number === 0 ? undefined : number))
       }
       if (typeof code !== 'string' || !code || code.length > 8192)
         throw new Problem('未收到有效的百度授权码。请重新登录并确认授权。')
