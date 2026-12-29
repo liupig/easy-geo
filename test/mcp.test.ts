@@ -17,24 +17,62 @@ test(
     const root = join(home, '成品')
     mkdirSync(root)
     const published: string[] = []
-    const service = server(join(home, '.easy-geo'), 17696, {
-      login: async () => '',
-      verify: async (_, s) => s,
-      close: async () => {},
-      publish: async (p, session, d, files, commit) => {
-        assert.equal(files.length, 1)
-        assert.equal(d.body, '完整文案')
-        published.push(p)
-        commit()
-        return session
+    const cloud = new Map<string, Buffer>()
+    const service = server(
+      join(home, '.easy-geo'),
+      17696,
+      {
+        login: async () => '',
+        verify: async (_, s) => s,
+        close: async () => {},
+        publish: async (p, session, d, files, commit) => {
+          assert.equal(files.length, 1)
+          assert.equal(d.body, '完整文案')
+          published.push(p)
+          commit()
+          return session
+        },
       },
-    })
+      undefined,
+      undefined,
+      {
+        token: '',
+        invoke: async ([op, from, to]) => {
+          if (op === 'whoami') return { authenticated: true, has_valid_token: true }
+          if (op === 'ls')
+            return Array.from(cloud, ([name, file]) => ({
+              name,
+              path: name,
+              isdir: false,
+              size: file.length,
+              fsid: '234',
+            }))
+          if (op === 'upload') {
+            cloud.set(to, readFileSync(from))
+            return { code: 0, data: { action: 'created', saved_path: to } }
+          }
+          if (op === 'download') {
+            writeFileSync(to, cloud.get(from)!)
+            return { code: 0 }
+          }
+          throw Error('unexpected cloud operation')
+        },
+      },
+    )
     const { store, app, queue } = service
     store.setAccount('weibo', 'connected', '', 'mock-session')
     await app.listen({ host: '127.0.0.1', port: 17696 })
     service.start()
-    const code = `const send=fetch;globalThis.fetch=(addr,opts)=>{const url=new URL(addr);if(url.origin!=='http://127.0.0.1:17321')throw Error('unexpected host');url.port='17696';return send(url,opts)};await import('./skills/easy-geo/scripts/geo.mjs')`
-    const child = spawn(process.execPath, ['--input-type=module', '-e', code, 'geo.mjs', 'mcp', root], {
+    const script = join(home, 'geo.mjs')
+    writeFileSync(
+      script,
+      readFileSync('skills/easy-geo/scripts/geo.mjs', 'utf8').replaceAll(
+        '127.0.0.1:17321',
+        '127.0.0.1:17696',
+      ),
+    )
+    copyFileSync('skills/easy-geo/scripts/mcp.mjs', join(home, 'mcp.mjs'))
+    const child = spawn(process.execPath, [script, 'mcp', root], {
       env: { ...process.env, USERPROFILE: home, HOME: home },
       windowsHide: true,
     })
@@ -67,7 +105,26 @@ test(
       '2025-06-18',
     )
     child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n')
-    assert.equal((await call('tools/list')).result.tools.length, 8)
+    const available = (await call('tools/list')).result.tools
+    assert.equal(available.length, 12)
+    assert.equal(
+      available.find((v: { name: string }) => v.name === 'geo_baidu_upload').annotations.openWorldHint,
+      true,
+    )
+    assert.equal((await tool('geo_baidu_status')).drive, true)
+    await tool('geo_baidu_upload', { localPath: '../.easy-geo/api-token', confirmed: true }, true)
+    writeFileSync(join(root, '普通 文件.txt'), '原文')
+    await tool('geo_baidu_upload', { localPath: '普通 文件.txt', confirmed: false }, true)
+    assert.equal(cloud.size, 0)
+    const up = await tool('geo_baidu_upload', { localPath: '普通 文件.txt', confirmed: true })
+    assert.equal(up.files, 1)
+    assert.equal((await tool('geo_baidu_list')).items[0].name, up.remotePath)
+    const transfer = { remotePath: up.remotePath, localDir: '下载', confirmed: true }
+    await tool('geo_baidu_download', { ...transfer, localDir: '../其他' }, true)
+    const downloaded = await tool('geo_baidu_download', transfer)
+    assert.equal(downloaded.submitted, false)
+    assert.equal(readFileSync(join(root, '下载', '普通 文件.txt'), 'utf8'), '原文')
+    assert.equal(store.history().length, 0)
     assert.equal((await call('tools/call', { name: 'shell' })).error.code, -32602)
     assert.equal(
       (await tool('geo_platforms', { kind: 'photo' })).find((a: { id: string }) => a.id === 'weibo')

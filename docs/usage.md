@@ -73,6 +73,7 @@ node skills/easy-geo/scripts/geo.mjs config "D:\Exports"
 
 - `geo_platforms` 查询平台和默认账号状态，`geo_options` 查询字段。文件工具只接受配置目录内的文件，符号链接解析后也须在目录内。请只授权存放成品的文件夹。
 - `geo_upload` 接收 path，返回素材 id。按顺序把 id 填入 media。含本地图的 Markdown 用 `geo_import_markdown` 返回草稿，补齐 platforms 等字段。
+- `geo_baidu_status` 查询网盘连接和已授权目录，`geo_baidu_list` 接收 target、path 和从 1 开始的 page。`geo_baidu_upload` 接收 localPath、folder 和 target，`geo_baidu_download` 接收 remotePath、localDir 和 target。两种传输都要明确指定 `confirmed: true`，只允许访问配置的本地目录。传入 `.` 表示该目录本身。
 - `geo_check` 接收 draft，返回各平台预览、错误和重复记录。通过后，在同一 MCP 进程内保留最近 20 份预检定稿，每份有效 30 分钟。
 - 仅在用户明确授权发布时，用 `geo_submit` 传入预检返回的 requestId 和 `confirmed: true`。只能提交该次预检的定稿，账号变化会拒绝。重复调用同一个 requestId 返回原任务。
 - `geo_status` 传入 jobId 查看回执。进程重启、断线或预检过期后，用 `geo_recent` 查看最近任务，再决定是否重新预检。收到任务编号不代表已经发布成功。
@@ -100,6 +101,23 @@ npm run geo -- recent
 
 运行 `npm run geo -- upload "D:\Exports\video.mp4"` 导入成品，把返回的 id 放入请求 JSON 的 media 数组。用 `check 文件.json` 预检，或用 `save 文件.json` 保存到工作台。明确要提交时用 `key` 创建请求编号，再执行 `submit 文件.json 请求编号 预检快照`，最后用 `wait 任务ID` 查看回执。预检快照取自 check 返回的 snapshot。网络超时重试必须沿用原请求编号和请求体。
 
+### 直接传输百度网盘文件和目录
+
+在“平台账号 → 百度网盘”连接后，既可以传普通文件，也可以传完整目录。以下命令会把本机文件写到百度网盘，再下载到另一个本地目录。运行前请换成自己要传输的路径。
+
+```powershell
+npm run geo -- baidu-status
+npm run geo -- baidu-list / drive
+npm run geo -- baidu-upload "D:\Exports\报价单.pdf" "备份/本周" drive
+npm run geo -- baidu-download "备份/本周/报价单.pdf" "D:\Downloads" drive
+npm run geo -- baidu-upload "D:\Exports\项目 A" "备份/本周" drive
+npm run geo -- baidu-download "备份/本周/项目 A" "D:\Downloads" drive
+```
+
+`drive` 是“我的应用数据/bdpan”下的相对路径。使用百度目录授权时选择 `oauth`，用 `baidu-status` 查看范围，再将目标设为例如 `/拍摄/本周`。手动令牌用 `open`。命令不会自动切换连接。
+
+指定的目标均为父目录，缺失时会尝试创建。传输保留原名、子目录、隐藏文件和空目录。`drive` 通道不支持上传 0 字节文件。发现空文件时会在写入网盘前停止，并提示具体路径。发现同名目标会停止，符号链接、目录联接和本机服务数据目录不能传输。下载时先在本地暂存并检查大小，再移到目标位置。上传中断时网盘可能已保存部分文件，请先核对网盘记录。直接传输不会导入素材库或投稿。
+
 ## REST API
 
 服务只监听 `127.0.0.1:17321`。本机脚本用 `Authorization: Bearer <本机令牌>`，不要把令牌提交到 Git 或交给第三方。PowerShell 示例只做预检。
@@ -115,6 +133,9 @@ Invoke-RestMethod -Uri "$base/check" -Method Post -Headers $headers -ContentType
 
 - `GET /api/options?kind=video&platform=bilibili` 列出该站该类型的字段和可选值。可按 kind、group、platform 组合筛选。每项含 mode 和可填字段，cover 为 required 时需另传图片封面。
 - `GET /api/platforms` 返回用途分类 groups、地区 regions、平台能力 platforms 和最近的账号状态 accounts。用 `GET /api/platforms?kind=article&group=media` 筛选媒体资讯组的文章目标。`kind` 是内容类型，`group` 是用途分类，`region` 是地区（`cn` 国内、`global` 海外）。三个筛选项都可以省略或组合使用。例如 `GET /api/platforms?group=video&region=global` 返回 YouTube 和 TikTok。旧版 `group=global` 仍等同于 `region=global`。登录用 `POST /api/platforms/:id/login`，轮询 platforms 直至 connected。用 `POST /api/platforms/:id/verify` 检测创作页。用 `DELETE /api/platforms/:id` 移除本机保存的登录状态。
+- `POST /api/baidu/list` 用 `{"source":"drive","path":"","page":1}` 浏览网盘，`more` 为真时继续请求下一页。目录授权使用 `source: "oauth"` 和以 `/` 开头的路径，授权状态及编号见 `GET /api/baidu/oauth`。
+- `POST /api/baidu/local/upload` 用 `{"localPath":"D:/Exports/项目 A","folder":"备份/本周","target":"drive","confirm":true}` 将普通文件或整个目录传到百度网盘。
+- `POST /api/baidu/local/download` 用 `{"remotePath":"备份/本周/项目 A","localDir":"D:/Downloads","target":"drive","confirm":true}` 直接下载到指定位置。两个直传接口仅接受本机 Bearer 令牌和本地绝对路径，`target` 取 `drive`、`oauth` 或 `open`。使用 `oauth` 时可附上 `grantId` 校验授权未变。成功后返回 `localPath`、`remotePath`、`files`、`folders`、`bytes` 和 `submitted: false`。
 - `POST /api/media` 采用 multipart/form-data 的单个 file 字段。返回 id、kind、name、size。服务端只接受已上传的素材 ID。
 - `PUT /api/drafts` 按类型保存一份草稿，`GET /api/drafts` 还原草稿和素材信息。
 - `POST /api/check` 仅做本地校验，返回 ok、errors、各平台最终值 previews、操作 modes 和海外平台最终文案 captions。publish 表示投稿，draft 表示写入平台草稿箱。与发布使用相同的请求体。预检成功后返回 snapshot。提交时可通过请求头 `X-Checked-Draft` 带回该值，以防稿件或登录账号在预检后发生变化。

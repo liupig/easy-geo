@@ -52,7 +52,10 @@ export function server(
     if (req.headers.origin && req.headers.origin !== 'http://' + host)
       throw new Problem('跨站访问被拒绝', 403)
     if (req.routeOptions.url?.startsWith('/api/')) {
-      const web = req.headers['x-easy-geo'] === 'web' && req.headers['sec-fetch-site'] === 'same-origin'
+      const web =
+        !req.routeOptions.url.startsWith('/api/baidu/local/') &&
+        req.headers['x-easy-geo'] === 'web' &&
+        req.headers['sec-fetch-site'] === 'same-origin'
       if (!web && req.headers.authorization !== 'Bearer ' + token)
         throw new Problem('需要本地 API 令牌', 401)
     }

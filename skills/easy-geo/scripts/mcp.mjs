@@ -32,7 +32,50 @@ const tool = (name, description, properties, required = [], readOnlyHint = true,
     openWorldHint: external,
   },
 })
+const drive = {
+  target: {
+    type: 'string',
+    enum: ['drive', 'oauth', 'open'],
+    description: 'drive 为我的应用数据/bdpan，oauth 为用户授权目录，open 为手动令牌。默认 drive。',
+  },
+  grantId: { ...str, description: '使用 oauth 时可传入 geo_baidu_status 返回的授权编号。' },
+}
+const confirmed = { type: 'boolean', const: true }
+function driveTool(action, description, properties, required = []) {
+  const readOnly = !required.length
+  const spec = tool('geo_baidu_' + action, description, properties, required, readOnly)
+  spec.annotations.openWorldHint = true
+  return spec
+}
 const tools = [
+  driveTool('status', '查询百度网盘连接状态与授权目录，不返回令牌。', {}),
+  driveTool('list', '浏览百度网盘目录。省略 path 从根目录开始，more 为真时可继续翻页。', {
+    ...drive,
+    path: str,
+    page: { type: 'integer', minimum: 1, maximum: 10000 },
+  }),
+  driveTool(
+    'upload',
+    '用户明确要求上传到百度网盘时，将配置目录内的文件或整个文件夹递归上传到 folder，省略 folder 表示根目录。保留原名，自动创建目录，不覆盖。',
+    {
+      ...drive,
+      localPath: str,
+      folder: str,
+      confirmed,
+    },
+    ['localPath', 'confirmed'],
+  ),
+  driveTool(
+    'download',
+    '从百度网盘下载文件或整个文件夹到配置目录内的 localDir，保留原名，不覆盖，不投稿。',
+    {
+      ...drive,
+      remotePath: str,
+      localDir: str,
+      confirmed,
+    },
+    ['remotePath', 'localDir', 'confirmed'],
+  ),
   tool('geo_platforms', '查看可用平台、投稿类型和默认账号连接状态。', { kind }),
   tool(
     'geo_options',
@@ -87,9 +130,19 @@ function inside(root, value, pattern) {
   if (!pattern.test(file) || !statSync(file).isFile()) throw Error('文件格式无效')
   return file
 }
+function localTransferPath(root, value) {
+  if (typeof value !== 'string' || !value.trim() || /^([\\/]{2}|[a-z]+:\/\/)/i.test(value))
+    throw Error('请指定配置目录内的本地路径')
+  const base = realpathSync(root)
+  const path = resolve(base, value)
+  const part = relative(base, path)
+  if (part === '..' || part.startsWith('..' + sep) || isAbsolute(part)) throw Error('路径超出配置目录')
+  // The service checks each filesystem component, including junctions, before reading or writing.
+  return path
+}
 const record = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
 
-export async function serve({ request, summary, upload, importMarkdown, root }) {
+export async function serve({ request, summary, upload, importMarkdown, baidu, root }) {
   // Keep the checked payload in this stdio process. A caller cannot swap the targets at submission.
   const prepared = new Map()
   async function invoke(name, args) {
@@ -118,6 +171,17 @@ export async function serve({ request, summary, upload, importMarkdown, root }) 
       case 'geo_options':
         if (typeof platform !== 'string' || !k) throw Error('请选择平台和类型')
         return request('options?' + new URLSearchParams({ kind: k, platform }))
+      case 'geo_baidu_status':
+        return baidu('status')
+      case 'geo_baidu_list':
+        return baidu('list', args)
+      case 'geo_baidu_upload':
+      case 'geo_baidu_download': {
+        if (args.confirmed !== true) throw Error('需要用户明确授权传输')
+        if (name === 'geo_baidu_upload')
+          return baidu('upload', { ...args, localPath: localTransferPath(root, args.localPath) })
+        return baidu('download', { ...args, localDir: localTransferPath(root, args.localDir) })
+      }
       case 'geo_upload':
         return { ...(await upload(inside(root, path, /\.(mp4|mov|jpe?g|png)$/i))), submitted: false }
       case 'geo_import_markdown':
@@ -177,7 +241,7 @@ export async function serve({ request, summary, upload, importMarkdown, root }) 
           capabilities: { tools: {} },
           serverInfo: { name: 'easy-geo', version: '1.0.0' },
           instructions:
-            '上传只导入本机。用户明确授权发布后才能调用 geo_submit。文件相对于配置的上传目录。',
+            'geo_upload 只导入本机。网盘传输须由用户指定，使用 geo_baidu_upload 或 geo_baidu_download。路径限配置目录内。明确授权发布后才能调用 geo_submit。',
         },
       })
     } else if (method === 'ping') send({ id, result: {} })
@@ -193,10 +257,10 @@ export async function serve({ request, summary, upload, importMarkdown, root }) 
         send({ id, result: { content: [{ type: 'text', text: JSON.stringify(data) }] } })
       } catch (e) {
         const message =
-          e.cause?.code === 'ECONNREFUSED'
+          (e.cause?.code ?? e.code) === 'ECONNREFUSED'
             ? '请先启动 Easy GEO 本机服务'
             : e.code
-              ? '无法读取文件，请检查上传目录和文件名'
+              ? '请检查文件目录和本机服务状态。传输中断时请先核实目标目录。'
               : e.message
         send({ id, result: { isError: true, content: [{ type: 'text', text: message }] } })
       }

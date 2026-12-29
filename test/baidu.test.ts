@@ -1,6 +1,15 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync, readdirSync } from 'node:fs'
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+  rmSync,
+  readdirSync,
+  mkdirSync,
+  symlinkSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -96,6 +105,126 @@ function fixture(t: TestContext, opts: BaiduOptions = {}, port = 17749) {
   return { ...service, commands, request, posts, dir, port }
 }
 
+function localRoot(t: TestContext) {
+  const dir = mkdtempSync(join(tmpdir(), 'easy-geo-transfer-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
+
+test('本机网盘直传递归保留普通文件、嵌套及空目录，不覆盖、不创建稿件', async (t) => {
+  const root = localRoot(t)
+  const cloud = new Map<string, Buffer | null>()
+  const { request, posts, store } = fixture(t, {
+    invoke: async ([op, from, to]) => {
+      if (op === 'ls') {
+        const prefix = from === '--start' ? '' : from + '/'
+        return Array.from(cloud)
+          .filter(([p]) => p.startsWith(prefix) && !p.slice(prefix.length).includes('/'))
+          .map(([p, b], i) => ({
+            name: p.slice(prefix.length),
+            path: '/apps/bdpan/' + p,
+            isdir: b === null,
+            size: b?.length ?? 0,
+            fsid: String(i + 1),
+          }))
+      }
+      if (op === 'mkdir') {
+        cloud.set(from, null)
+        return { status: 'ok' }
+      }
+      if (op === 'upload') {
+        cloud.set(to, readFileSync(from))
+        return { code: 0, data: { action: 'created', saved_path: '/apps/bdpan/' + to } }
+      }
+      if (op === 'download') {
+        writeFileSync(to, cloud.get(from)!)
+        return { code: 0 }
+      }
+      throw Error('unexpected operation')
+    },
+  })
+  const localPath = join(root, '备份 1')
+  mkdirSync(join(localPath, '二层', '空目录'), { recursive: true })
+  writeFileSync(join(localPath, '二层', '压缩包.bin'), Buffer.from([255, 0, 1]))
+  writeFileSync(join(localPath, '说明.txt'), '测试')
+  const up = { localPath, folder: '项目/一月', confirm: true }
+  const result = await request('baidu/local/upload', up)
+  assert.deepEqual(
+    [result.remotePath, result.files, result.folders, result.bytes, result.submitted],
+    ['项目/一月/备份 1', 2, 3, 9, false],
+  )
+  await request('baidu/local/upload', up, 409)
+  const down = { remotePath: result.remotePath, localDir: join(root, '下载'), confirm: true }
+  const d = await request('baidu/local/download', down)
+  assert.equal(d.files, 2)
+  assert.deepEqual(readdirSync(join(d.localPath, '二层', '空目录')), [])
+  assert.deepEqual(readFileSync(join(d.localPath, '二层', '压缩包.bin')), Buffer.from([255, 0, 1]))
+  assert.equal(readFileSync(join(d.localPath, '说明.txt'), 'utf8'), '测试')
+  await request('baidu/local/download', down, 409)
+  assert.equal(posts.length, 0)
+  assert.equal(store.history().length, 0)
+})
+
+test('直传接口仅接受本机令牌，拒绝目录逃逸、链接、凭证目录、设备路径和未确认操作', async (t) => {
+  const { app, dir, request, commands, port } = fixture(t)
+  const root = localRoot(t)
+  const up = { localPath: root, confirm: true }
+  for (const endpoint of ['upload', 'download']) {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/baidu/local/' + endpoint,
+      headers: {
+        host: '127.0.0.1:' + port,
+        'x-easy-geo': 'web',
+        'sec-fetch-site': 'same-origin',
+      },
+      payload: up,
+    })
+    assert.equal(response.statusCode, 401)
+  }
+  for (const localPath of [join(dir, 'api-token'), '../上级', '//server/share/data']) {
+    await request('baidu/local/upload', { ...up, localPath }, 400)
+  }
+  await request('baidu/local/upload', { ...up, confirm: false }, 400)
+  await request('baidu/local/upload', { ...up, folder: '../上级' }, 400)
+  for (const remotePath of ['../a', 'a/../../b', 'NUL.txt', '--help', '/'])
+    await request('baidu/local/download', { remotePath, localDir: root, confirm: true }, 400)
+  mkdirSync(join(root, '子目录'))
+  const empty = join(root, '子目录', '空文件.txt')
+  writeFileSync(empty, '')
+  assert.match((await request('baidu/local/upload', up, 422)).error, /0 字节.*空文件.txt/)
+  assert.deepEqual(commands, [])
+  rmSync(empty)
+  symlinkSync(dir, join(root, '链接'), 'junction')
+  await request('baidu/local/upload', up, 400)
+  assert.deepEqual(commands, [])
+})
+
+test('跨页查找网盘文件，下载不完整时清除暂存并保留原文件', async (t) => {
+  const root = localRoot(t)
+  const { request } = fixture(t, {
+    invoke: async (args) => {
+      if (args[0] === 'ls')
+        return args[args.indexOf('--start') + 1] === '0'
+          ? Array.from({ length: 100 }, (_, i) => ({
+              ...entry,
+              server_filename: String(i),
+              path: String(i),
+            }))
+          : [entry]
+      assert.equal(args[0], 'download')
+      writeFileSync(args[2], png.subarray(1))
+      return { code: 0 }
+    },
+  })
+  const down = { remotePath: image.name, localDir: root, confirm: true }
+  await request('baidu/local/download', down, 502)
+  assert.deepEqual(readdirSync(root), [])
+  writeFileSync(join(root, image.name), '保留')
+  await request('baidu/local/download', down, 409)
+  assert.equal(readFileSync(join(root, image.name), 'utf8'), '保留')
+})
+
 const client = { appKey: 'directory-app', secretKey: 'private-client-secret' }
 const issued = (n: number, paths: string[] = ['/拍摄/本周', '/拍摄/下周', '/apps/示例']) => ({
   errno: 0,
@@ -139,6 +268,63 @@ async function loginDirectory(s: ReturnType<typeof fixture>) {
   assert.equal((await callback('wrong')).statusCode, 403)
   return callback
 }
+
+test('直传沿用用户授权目录，验证授权编号且不回退到 bdpan', async (t) => {
+  const root = localRoot(t)
+  const localPath = join(root, '数据.bin')
+  const bytes = Buffer.from([1, 0, 3])
+  writeFileSync(localPath, bytes)
+  const path = '/拍摄/本周/数据.bin'
+  let saved = false
+  const s = fixture(t, {
+    request: async (input, init) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith('/code2token')) return Response.json(issued(1))
+      if (url.hostname === 'd.pcs.baidu.com' && url.pathname === '/download') return new Response(bytes)
+      switch (url.searchParams.get('method')) {
+        case 'list':
+          assert.equal(url.searchParams.get('dir'), '/拍摄/本周')
+          return Response.json({
+            errno: 0,
+            list: saved ? [{ fs_id: '1024', path, isdir: 0, server_filename: '数据.bin', size: 3 }] : [],
+          })
+        case 'upload':
+          assert.equal(url.searchParams.get('path'), path)
+          assert.deepEqual(
+            Buffer.from(await ((init?.body as FormData).get('file') as File).arrayBuffer()),
+            bytes,
+          )
+          saved = true
+          return Response.json({ path, size: 3 })
+        case 'filemetas':
+          return Response.json({
+            errno: 0,
+            list: [{ fs_id: '1024', path, size: 3, dlink: 'https://d.pcs.baidu.com/download' }],
+          })
+        default:
+          throw Error('unexpected request')
+      }
+    },
+  })
+  const finishLogin = await loginDirectory(s)
+  assert.equal((await finishLogin()).statusCode, 200)
+  const grantId = (await s.request('baidu/oauth')).id
+  const payload = { localPath, folder: '/拍摄/本周', target: 'oauth', grantId, confirm: true }
+  await s.request('baidu/local/upload', { ...payload, grantId: randomUUID() }, 409)
+  await s.request('baidu/local/upload', { ...payload, folder: '/其他' }, 403)
+  assert.equal(saved, false)
+  const uploaded = await s.request('baidu/local/upload', payload)
+  assert.equal(uploaded.remotePath, '拍摄/本周/数据.bin')
+  const downloaded = await s.request('baidu/local/download', {
+    remotePath: path,
+    localDir: join(root, '下载'),
+    target: 'oauth',
+    grantId,
+    confirm: true,
+  })
+  assert.deepEqual(readFileSync(downloaded.localPath), bytes)
+  assert.deepEqual(s.commands, [])
+})
 
 test('目录授权只使用一次回调，按授权子树导航和写入，隔离旧账号及分享链接', async (t) => {
   let exchanges = 0

@@ -1,4 +1,4 @@
 interface:
   display_name: "Easy GEO"
-  short_description: "上传已有视频、图片和文章，预检各平台投稿要求并跟踪发布回执"
+  short_description: "百度网盘文件与文件夹互传，素材导入、多平台预检和投稿回执"
   default_prompt: "用 $easy-geo 上传我选好的文件并预检目标平台，先给我看结果，不发布。"

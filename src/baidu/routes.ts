@@ -1,7 +1,16 @@
-import { createReadStream, existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import {
+  createReadStream,
+  createWriteStream,
+  existsSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { lstat, mkdtemp, rm } from 'node:fs/promises'
 import { extname, join } from 'node:path'
+import { pipeline } from 'node:stream/promises'
 import { z } from 'zod'
+import { localTransfers } from './local.ts'
 import type { Context } from '../workspace/context.ts'
 import { Problem } from '../workspace/errors.ts'
 import { saveMedia } from '../workspace/uploads.ts'
@@ -209,8 +218,18 @@ export function baiduRoutes(ctx: Context, port: number, options: BaiduOptions = 
       .replace(/^[-.]+/, '')
       .slice(0, 170)
     const remote = childPath(folder, (name || item.id) + ext)
+    return putFile(file, remote, item.size, target, grantId)
+  })
+  async function putFile(
+    file: string,
+    remote: string,
+    size: number,
+    target: 'drive' | 'oauth' | 'open',
+    grantId?: string,
+  ) {
+    const folder = remote.split('/').slice(0, -1).join('/')
     if (target !== 'drive')
-      return (await writerFor(target, folder, grantId)).upload(file, '/' + remote, item.size)
+      return (await writerFor(target, folder, grantId)).upload(file, '/' + remote, size)
     const result = object(await invoke(['upload', file, remote]))
     const data = object(result.data)
     const saved = data.saved_path ?? data.remote_path
@@ -225,6 +244,71 @@ export function baiduRoutes(ctx: Context, port: number, options: BaiduOptions = 
     )
       throw new Problem('上传结果不明，请先核实网盘中的文件', 502)
     return { name: basename, action: data.action }
+  }
+
+  const remotePath = z
+    .string()
+    .transform((path) => path.replace(/^[/]/, ''))
+    .pipe(folderPath)
+  const localOptions = confirm.extend({ target: destination.target, grantId: destination.grantId })
+  async function transfer({ target, grantId }: z.output<typeof localOptions>) {
+    const id = target === 'oauth' ? (grantId ?? (await oauth.access()).id) : undefined
+    const input = (path: string, page = 1) => ({
+      source: target,
+      grantId: id,
+      page,
+      path: path && target !== 'drive' ? '/' + path : path,
+    })
+    return localTransfers(store.dir, {
+      target,
+      list(path, page) {
+        const query = input(path, page)
+        return readDirectory(query, async ({ drive }, view) => view ?? drive.list(query))
+      },
+      async mkdir(path) {
+        if (target === 'drive') return current.drive.mkdir(path)
+        const parent = path.split('/').slice(0, -1).join('/')
+        await (await writerFor(target, parent, id)).mkdir('/' + path)
+      },
+      async upload(local, path, size) {
+        const saved = await putFile(local, path, size, target, id)
+        if (saved.name !== path.split('/').at(-1))
+          throw new Problem('网盘遇到同名文件并已自动更名，请核对目标目录', 409)
+      },
+      async download(entry, local) {
+        if (target === 'drive') {
+          const result = object(await invoke(['download', entry.path, local]))
+          if (result.code !== 0) throw new Problem('百度网盘下载失败', 502)
+          return
+        }
+        const parent = entry.path.split('/').slice(1, -1).join('/')
+        const stream = await readDirectory(input(parent), async ({ open }, view) => {
+          if (view) throw new Problem('请先选择已授权的网盘目录', 403)
+          return open.read(entry)
+        })
+        await pipeline(stream, createWriteStream(local, { flags: 'wx', mode: 0o600 }))
+      },
+    })
+  }
+  app.post('/api/baidu/local/upload', async (req) => {
+    const input = localOptions
+      .extend({
+        localPath: z.string().min(1),
+        folder: remotePath.default(''),
+      })
+      .parse(req.body)
+    const client = await transfer(input)
+    return { target: input.target, ...(await client.upload(input.localPath, input.folder)) }
+  })
+  app.post('/api/baidu/local/download', async (req) => {
+    const input = localOptions
+      .extend({
+        remotePath: remotePath.refine(Boolean),
+        localDir: z.string().min(1),
+      })
+      .parse(req.body)
+    const client = await transfer(input)
+    return { target: input.target, ...(await client.download(input.remotePath, input.localDir)) }
   })
   // A random per-request ID lets the UI follow a long transfer. Never accept
   // local paths from the client or expose filenames through this endpoint.

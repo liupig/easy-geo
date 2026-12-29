@@ -45,7 +45,7 @@ export function Integration() {
       <Snippet value={data.skill} label="复制技能路径" />
       <h3>MCP · 标准输入输出</h3>
       <label>
-        允许读取的成品目录
+        允许读写的成品目录
         <input
           type="text"
           placeholder="填写本机文件夹的绝对路径"
@@ -56,10 +56,11 @@ export function Integration() {
       {valid ? (
         <Snippet label="复制 MCP 配置" value={JSON.stringify(config, null, 2)} />
       ) : (
-        <small>
-          指定一个文件夹后即可复制配置。该目录内的视频、图片和 Markdown 文件可由外部工具读取。
-        </small>
+        <small>选好文件夹后即可复制配置。</small>
       )}
+      <p>
+        百度网盘工具可上传此目录内的文件或整个文件夹，也能把网盘文件下载到这里。请只指定需要传输的目录。
+      </p>
       <h3>命令行</h3>
       <Snippet
         label="复制查询命令"

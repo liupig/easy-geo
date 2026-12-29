@@ -3,15 +3,31 @@ import { readFileSync, writeFileSync, openAsBlob, realpathSync, statSync, exists
 import { basename, join, dirname, resolve, relative, isAbsolute, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { homedir } from 'node:os'
+import { request as httpRequest } from 'node:http'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 const [action, arg, key] = process.argv.slice(2)
 const usage =
-  'geo.mjs options [kind] [platform] | mcp [media-root] | config [media-root] | save <json> | platforms [kind|all] [group|all] [region] | channels <platform> | connect <platform> <organization> <channel> [board] | connect-article <platform> [repository|site] [branch|user] | sync <job> <platform> | login <platform> | verify <platform> | upload <file> | import-md <file.md> <draft.json> [article|photo] [root] | check <json> | submit <json> <request-id> [snapshot] | status <job> | wait <job> | recent | retry <job> <platform> | cancel <job> | key | profiles | delivery <id> | reconcile <id> | resolve <id> <json> | documents | document <json> | revisions <id> | revise <id> <json> | revision <id> | assets | schedules | dispatch-preview <json> | dispatch <json> <request-id> | reschedule <id> <json> | unschedule <id> <json>'
+  'geo.mjs options [kind] [platform] | mcp [media-root] | config [media-root] | save <json> | platforms [kind|all] [group|all] [region] | channels <platform> | connect <platform> <organization> <channel> [board] | connect-article <platform> [repository|site] [branch|user] | sync <job> <platform> | login <platform> | verify <platform> | baidu-status | baidu-list [path] [drive|oauth|open] [page] | baidu-upload <localPath> [folder] [drive|oauth|open] | baidu-download <remotePath> <localDir> [drive|oauth|open] | upload <file> | import-md <file.md> <draft.json> [article|photo] [root] | check <json> | submit <json> <request-id> [snapshot] | status <job> | wait <job> | recent | retry <job> <platform> | cancel <job> | key | profiles | delivery <id> | reconcile <id> | resolve <id> <json> | documents | document <json> | revisions <id> | revise <id> <json> | revision <id> | assets | schedules | dispatch-preview <json> | dispatch <json> <request-id> | reschedule <id> <json> | unschedule <id> <json>'
 const readJSON = (file) => JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
 const segment = (value) => {
   if (!value || !/^[a-zA-Z0-9_-]+$/.test(value)) throw Error(usage)
+  return value
+}
+// A recursive transfer can outlast fetch's response-header timeout. Keep a single
+// loopback request open until the service has a final result. Never replay a write.
+async function transferRequest(url, headers, data) {
+  const response = await new Promise((resolve, reject) => {
+    const req = httpRequest(url, { method: 'POST', headers, agent: false }, resolve)
+    req.on('error', reject)
+    req.end(JSON.stringify(data))
+  })
+  let body = ''
+  response.setEncoding('utf8')
+  for await (const chunk of response) body += chunk
+  const value = JSON.parse(body)
+  if (response.statusCode !== 200) throw Error(value.error || String(response.statusCode))
   return value
 }
 async function request(path, method = 'GET', data, requestKey, snapshot) {
@@ -24,7 +40,9 @@ async function request(path, method = 'GET', data, requestKey, snapshot) {
   if (requestKey) headers['Idempotency-Key'] = requestKey
   if (path === 'jobs' && method === 'POST') headers['X-Duplicate-Check'] = 'yes'
   if (snapshot !== undefined) headers['X-Checked-Draft'] = snapshot
-  const r = await fetch('http://127.0.0.1:17321/api/' + path, {
+  const url = 'http://127.0.0.1:17321/api/' + path
+  if (path.startsWith('baidu/local/')) return transferRequest(url, headers, data)
+  const r = await fetch(url, {
     method,
     headers,
     body: upload ? data : JSON.stringify(data),
@@ -97,6 +115,46 @@ async function upload(file) {
   const form = new FormData()
   form.append('file', await openAsBlob(file), basename(file))
   return request('media', 'POST', form)
+}
+async function baidu(
+  action,
+  { target = 'drive', grantId, path = '', page, folder, localPath, remotePath, localDir } = {},
+) {
+  if (!['drive', 'oauth', 'open'].includes(target)) throw Error('请选择 drive、oauth 或 open')
+  switch (action) {
+    case 'status': {
+      const [drive, auth] = await Promise.all([request('baidu'), request('baidu/oauth')])
+      return {
+        drive: drive.connected,
+        open: drive.open,
+        oauth: auth.connected,
+        paths: auth.paths ?? [],
+        grantId: auth.id,
+      }
+    }
+    case 'list': {
+      if (typeof path !== 'string') throw Error('请指定网盘目录')
+      const relative = path.replace(/^[/]/, '')
+      return request('baidu/list', 'POST', {
+        source: target,
+        grantId,
+        page,
+        path: target === 'drive' || !relative ? relative : '/' + relative,
+      })
+    }
+    case 'upload':
+      return request('baidu/local/upload', 'POST', { target, grantId, localPath, folder, confirm: true })
+    case 'download':
+      return request('baidu/local/download', 'POST', {
+        target,
+        grantId,
+        remotePath,
+        localDir,
+        confirm: true,
+      })
+    default:
+      throw Error(usage)
+  }
 }
 async function run() {
   switch (action) {
@@ -197,6 +255,20 @@ async function run() {
           },
         },
       }
+    case 'baidu-status':
+      return baidu('status')
+    case 'baidu-list':
+      return baidu('list', {
+        path: arg,
+        target: key,
+        page: process.argv[5] ? Number(process.argv[5]) : 1,
+      })
+    case 'baidu-upload':
+      if (!arg) throw Error(usage)
+      return baidu('upload', { localPath: resolve(arg), folder: key, target: process.argv[5] })
+    case 'baidu-download':
+      if (!arg || !key) throw Error(usage)
+      return baidu('download', { remotePath: arg, localDir: resolve(key), target: process.argv[5] })
     case 'upload':
       return upload(arg)
     case 'options': {
@@ -241,9 +313,9 @@ async function run() {
 try {
   if (action === 'mcp') {
     const { serve } = await import('./mcp.mjs')
-    await serve({ request, summary, upload, importMarkdown, root: resolve(arg || '.') })
+    await serve({ request, summary, upload, importMarkdown, baidu, root: resolve(arg || '.') })
   } else console.log(JSON.stringify(await run(), null, 2))
 } catch (e) {
-  console.error(e.cause?.code === 'ECONNREFUSED' ? '请先启动 Easy GEO 本地服务' : e.message)
+  console.error((e.cause?.code ?? e.code) === 'ECONNREFUSED' ? '请先启动 Easy GEO 本地服务' : e.message)
   process.exitCode = 1
 }
