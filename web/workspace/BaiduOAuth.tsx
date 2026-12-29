@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Copy, ExternalLink, ShieldCheck } from 'lucide-react'
+import { DriveArtwork } from './DriveArtwork.tsx'
 import { api } from './api.ts'
 import { approve } from './Flow.tsx'
 import { useData, useTask, when } from './ui.tsx'
@@ -9,6 +10,8 @@ type Directory = {
   configured: boolean
   saved: boolean
   pending: boolean
+  exchanging?: boolean
+  temporaryClient?: boolean
   redirect: string
   id?: string
   paths?: string[]
@@ -54,15 +57,16 @@ export function BaiduOAuth({
     )
   const setup = !data.configured || edit
   const disabled = busy || task.busy
-  function login() {
+  function login(resume = false) {
     void task.run(async () => {
-      const client = setup
-        ? { appKey: appKey.current?.value.trim(), secretKey: secret.current?.value.trim() }
-        : undefined
+      const client =
+        !resume && setup
+          ? { appKey: appKey.current?.value.trim(), secretKey: secret.current?.value.trim() }
+          : undefined
       if (client && (!client.appKey || !client.secretKey))
         throw Error('请填写应用的 AppKey 和 SecretKey。')
       if (secret.current) secret.current.value = ''
-      const result = await api<{ url: string }>('baidu/oauth', 'POST', { confirm: true, client })
+      const result = await api<{ url: string }>('baidu/oauth', 'POST', { confirm: true, client, resume })
       setUrl(result.url)
       setEdit(false)
       setManaging(false)
@@ -83,17 +87,26 @@ export function BaiduOAuth({
     })
   }
   return (
-    <div className={'ws-stack bd-oauth' + (data.connected ? '' : ' bd-connect')}>
-      <div className="ws-between">
-        <div className="ws-row">
-          <ShieldCheck size={19} />
+    <div className={'ws-stack bd-oauth' + (data.connected ? '' : ' bd-onboarding')}>
+      <div className="ws-between bd-oauth-intro">
+        {!data.connected && <DriveArtwork />}
+        <div className="bd-oauth-title">
           <h3>
             {data.connected
               ? data.paths?.includes('/')
                 ? '已授权全盘'
                 : '已授权 ' + data.paths?.length + ' 个目录'
-              : '百度网盘目录授权'}
+              : data.pending
+                ? '等待百度确认授权'
+                : '选择要使用的网盘文件夹'}
           </h3>
+          {!data.connected && (
+            <p>
+              {data.pending
+                ? '在百度页面登录并确认目录，完成后这里会自动显示文件。'
+                : '登录时可以只选素材文件夹，也可以授权全盘。之后就能直接选取视频和图片。'}
+            </p>
+          )}
         </div>
         {data.connected && !data.pending && (
           <button
@@ -114,19 +127,31 @@ export function BaiduOAuth({
         </div>
       )}
       {data.connected && managing && (
-        <div className="ws-stack">
-          <p>{data.paths?.includes('/') ? '整个网盘，包括新增目录' : data.paths?.join('、')}</p>
-          <small>百度返回的操作权限为 {data.scope || '未提供'}。下载和上传还受应用接口权限限制。</small>
-          <small>凭证已在本机加密保存，将在 {when(data.expiresAt)} 前自动续期。</small>
+        <div className="ws-stack bd-scope-card">
+          <b>可访问的文件夹</b>
+          <div className="bd-paths">
+            {data.paths?.includes('/')
+              ? '整个网盘，包括新增目录'
+              : data.paths?.map((path) => <code key={path}>{path}</code>)}
+          </div>
+          <small>已加密保存，将在 {when(data.expiresAt)} 前续期。上传和下载取决于应用权限。</small>
+          {data.scope && <small>百度返回的权限 · {data.scope}</small>}
         </div>
       )}
       {data.pending ? (
         <div className="ws-row">
-          <small>请在百度页面确认授权，完成后这里会自动更新。</small>
-          {url && (
+          {data.connected && <small>请在百度页面确认授权，完成后这里会自动更新。</small>}
+          {data.exchanging ? (
+            <small role="status">正在保存授权…</small>
+          ) : url ? (
             <a href={url} target="_blank" rel="noreferrer">
               打开百度授权页 ↗
             </a>
+          ) : (
+            <button className="ws-cta" disabled={disabled} onClick={() => login(true)}>
+              <ExternalLink size={15} />
+              继续百度授权
+            </button>
           )}
           <button disabled={disabled} onClick={reload}>
             检查授权状态
@@ -147,19 +172,19 @@ export function BaiduOAuth({
       ) : (
         (!data.connected || managing || data.error) && (
           <>
-            {!data.connected && (
-              <p>在百度登录后选择指定文件夹或全盘。凭证在本机加密保存，自动续期。仅在可信设备上授权。</p>
-            )}
             {setup && (
-              <>
+              <div className="ws-stack bd-setup">
+                <h4>
+                  <span>1</span>设置授权回调地址
+                </h4>
                 <p>
-                  首次使用需在
+                  在
                   <a href="https://pan.baidu.com/union/console/applist" target="_blank" rel="noreferrer">
                     百度网盘开放平台 ↗
                   </a>
-                  创建应用，申请查看、下载及所需的写入权限。在应用「安全设置」中登记以下回调地址。
+                  的应用「安全设置」中添加以下地址，按需申请查看、下载和写入权限。
                 </p>
-                <div className="ws-row">
+                <div className="ws-row bd-callback">
                   <code>{data.redirect}</code>
                   <button
                     disabled={disabled}
@@ -174,7 +199,10 @@ export function BaiduOAuth({
                     {copied ? '已复制' : '复制回调地址'}
                   </button>
                 </div>
-                <div className="ws-row">
+                <h4>
+                  <span>2</span>填写应用凭证
+                </h4>
+                <div className="ws-row bd-keys">
                   <label>
                     AppKey
                     <input ref={appKey} autoComplete="off" disabled={disabled} maxLength={512} />
@@ -190,11 +218,15 @@ export function BaiduOAuth({
                     />
                   </label>
                 </div>
-                <small>填写应用密钥，请勿输入百度账号密码。仅在授权成功后保存。</small>
-              </>
+                <small>请使用应用详情中的密钥，无需填写百度账号密码。</small>
+              </div>
             )}
             <div className="ws-row">
-              <button className={data.connected ? '' : 'ws-cta'} disabled={disabled} onClick={login}>
+              <button
+                className={data.connected ? '' : 'ws-cta'}
+                disabled={disabled}
+                onClick={() => login()}
+              >
                 <ExternalLink size={15} />
                 {data.connected ? '重新选择授权范围' : '登录百度并选择目录'}
               </button>
@@ -203,12 +235,19 @@ export function BaiduOAuth({
                   {edit ? '取消更换' : '更换应用'}
                 </button>
               )}
-              {data.saved && (
+              {(data.saved || data.temporaryClient) && (
                 <button disabled={disabled} onClick={disconnect}>
-                  断开目录授权
+                  {data.saved ? '断开目录授权' : '清除临时凭证'}
                 </button>
               )}
             </div>
+            {data.temporaryClient && <small>应用凭证已在本次服务中就绪，授权成功后才会加密保存。</small>}
+            {!data.connected && !data.temporaryClient && (
+              <small className="bd-safety">
+                <ShieldCheck size={15} />
+                授权后凭证在本机加密保存，自动续期，可随时断开。
+              </small>
+            )}
           </>
         )
       )}

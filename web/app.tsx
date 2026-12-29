@@ -219,6 +219,7 @@ function App() {
   const [distribution, setDistribution] = useState<Media[]>([])
   const managingDrive =
     panel === 'baidu-drive' ||
+    panel === 'baidu-share' ||
     panel === 'baidu-backup' ||
     panel === 'baidu-open' ||
     panel === 'baidu-oauth'
@@ -1874,13 +1875,15 @@ function App() {
       {(panel === 'baidu' || managingDrive) && (
         <BaiduDrive
           initial={
-            panel === 'baidu-backup'
-              ? 'backup'
-              : panel === 'baidu-open'
-                ? 'open'
-                : panel === 'baidu-oauth'
-                  ? 'oauth'
-                  : undefined
+            panel === 'baidu-share'
+              ? 'share'
+              : panel === 'baidu-backup'
+                ? 'backup'
+                : panel === 'baidu-open'
+                  ? 'open'
+                  : panel === 'baidu-oauth'
+                    ? 'oauth'
+                    : undefined
           }
           type={managingDrive ? 'library' : video ? 'video' : 'photo'}
           limit={managingDrive ? 30 : video ? 1 : article ? 10 : Math.max(0, maxPhotos - d.media.length)}

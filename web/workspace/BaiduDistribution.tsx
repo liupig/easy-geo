@@ -40,7 +40,9 @@ function prepare(media: Media[]) {
       continue
     }
     const draft = blank(item.kind)
-    draft.title = item.name.replace(/\.[^.]+$/, '').slice(0, 100)
+    draft.title = Array.from(item.name.replace(/\.[^.]+$/, ''))
+      .slice(0, 100)
+      .join('')
     draft.media = [item.id]
     drafts.push(draft)
     if (item.kind === 'photo') photos = draft
@@ -145,17 +147,22 @@ export function BaiduDistribution({ media, accounts, allowStudio, close, done }:
   }
   return (
     <Panel title="网盘素材分发" close={() => void leave()}>
-      <div className="bd-drive ws-stack">
+      <div className="bd-drive bd-distribution ws-stack">
         <div className="bd-target ws-stack">
-          <h3>
-            {review ? '预检通过，请核对后提交' : '选择发布平台'} · {drafts.length} 篇稿件 · {count}{' '}
-            个投递目标
-          </h3>
+          <h3>{review ? '预检通过，请核对后提交' : '选择发布平台'}</h3>
           <small>
             {review
               ? '确认后立即加入发布队列。请核对每篇的素材、文案和目标平台。'
-              : '每个视频单独成稿，图片按选择顺序每 9 张组成一篇图文。按类型选择已连接的默认账号，预检不会发布。'}
+              : '视频每条一篇，图片每 9 张一篇。按类型选择平台，预检后再确认发布。'}
           </small>
+          <div className="bd-summary">
+            <span>
+              <b>{drafts.length}</b> 篇稿件
+            </span>
+            <span>
+              <b>{count}</b> 个投递目标
+            </span>
+          </div>
           {!!sent && <b role="status">已有 {sent} 篇加入队列，以下是剩余稿件。</b>}
           {!review &&
             (['video', 'photo'] as const).map((kind) => {
@@ -217,6 +224,20 @@ export function BaiduDistribution({ media, accounts, allowStudio, close, done }:
         </div>
         {drafts.map((d, i) => {
           const errors = d.platforms.length ? issues(d, accounts, [...media, ...images]) : []
+          const titleLimit = Math.min(
+            100,
+            ...d.platforms
+              .filter((id) => d.variants?.[id]?.title === undefined)
+              .map((id) => specFor(id, d.kind).fields.find((f) => f.key === 'title')?.max ?? 100),
+          )
+          const titleChars = Array.from(d.title)
+          const overLimit = titleChars.length > titleLimit
+          const tagsFor = d.platforms
+            .filter((id) => specFor(id, d.kind).fields.some((f) => f.key === 'tags' && f.required))
+            .map((id) => site(id).name)
+          const coverFor = d.platforms
+            .filter((id) => specFor(id, d.kind).cover === 'required')
+            .map((id) => site(id).name)
           return (
             <section className="ws-box ws-stack" key={d.media[0]} aria-label={'稿件 ' + (i + 1)}>
               <div className="ws-between">
@@ -253,18 +274,40 @@ export function BaiduDistribution({ media, accounts, allowStudio, close, done }:
               ) : (
                 <>
                   <div className="ws-grid">
-                    <label>
-                      标题
+                    <div className="bd-title-field">
+                      <div className="ws-between">
+                        <label htmlFor={`bd-title-${i}`}>标题</label>
+                        <div className="ws-row">
+                          <small className={overLimit ? 'bd-required' : ''}>
+                            {titleChars.length} / {titleLimit} 字
+                          </small>
+                          {overLimit && (
+                            <button
+                              disabled={task.busy}
+                              onClick={() =>
+                                change(d, { title: titleChars.slice(0, titleLimit).join('').trimEnd() })
+                              }
+                            >
+                              保留前 {titleLimit} 字
+                            </button>
+                          )}
+                        </div>
+                      </div>
                       <input
+                        id={`bd-title-${i}`}
+                        aria-invalid={overLimit}
                         disabled={task.busy}
                         value={d.title}
-                        maxLength={100}
                         onChange={(e) => change(d, { title: e.target.value })}
                       />
-                    </label>
+                    </div>
                     <label>
                       话题或标签
+                      {tagsFor.length > 0 && (
+                        <small className="bd-required">{tagsFor.join('、')}必填</small>
+                      )}
                       <input
+                        aria-label="话题或标签"
                         disabled={task.busy}
                         placeholder="多个标签用逗号隔开"
                         defaultValue={d.tags.join('，')}
@@ -287,11 +330,15 @@ export function BaiduDistribution({ media, accounts, allowStudio, close, done }:
                       onChange={(e) => change(d, { body: e.target.value })}
                     />
                   </label>
-                  {d.platforms.some((id) => specFor(id, d.kind).cover === 'required') && (
+                  {coverFor.length > 0 && (
                     <label>
                       横版封面
+                      <small className="bd-required">
+                        {coverFor.join('、')}必填，可直接选择本次下载的图片。
+                      </small>
                       {assets.error}
                       <select
+                        aria-label="横版封面"
                         disabled={task.busy}
                         value={d.cover ?? ''}
                         onChange={(e) => change(d, { cover: e.target.value || undefined })}
@@ -306,7 +353,7 @@ export function BaiduDistribution({ media, accounts, allowStudio, close, done }:
                     </label>
                   )}
                   <div className="ws-between">
-                    <small>
+                    <small className={errors.length ? 'bd-required' : ''}>
                       {errors.join(' · ') ||
                         (d.platforms.length
                           ? '已通过本地校验'

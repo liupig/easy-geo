@@ -80,6 +80,9 @@ export function directoryAuth({ app, store }: Context, port: number, options: Di
     },
   ).data
   let grant: Grant | undefined
+  // Keep a first-time setup in this server process across timed-out consent pages.
+  // It is written to disk only as part of a successfully encrypted grant.
+  let setup: Client | undefined
   let pending: Pending | undefined
   let exchanging: Pending | undefined
   let warning = ''
@@ -144,6 +147,7 @@ export function directoryAuth({ app, store }: Context, port: number, options: Di
       throw new Problem('本机无法加密保存目录授权，请检查数据目录后重新授权。', 500)
     }
     grant = next
+    setup = undefined
     revoked = false
     warning = ''
     schedule()
@@ -203,6 +207,7 @@ export function directoryAuth({ app, store }: Context, port: number, options: Di
   })
   app.addHook('onClose', async () => {
     closed = true
+    setup = undefined
     clearTimeout(timer)
     pending = exchanging = undefined
   })
@@ -212,7 +217,9 @@ export function directoryAuth({ app, store }: Context, port: number, options: Di
       error = '本次登录已超时，请重新发起授权。'
     }
     return {
-      configured: !!(configured || grant),
+      configured: !!(configured || grant || setup),
+      temporaryClient: !!setup,
+      exchanging: !!exchanging,
       redirect,
       connected: !!grant && !revoked,
       pending: !!(pending || exchanging),
@@ -228,12 +235,21 @@ export function directoryAuth({ app, store }: Context, port: number, options: Di
     }
   })
   app.post('/api/baidu/oauth', async (req) => {
-    const input = z.strictObject({ confirm: z.literal(true), client: client.optional() }).parse(req.body)
+    const input = z
+      .strictObject({
+        confirm: z.literal(true),
+        client: client.optional(),
+        resume: z.boolean().optional(),
+      })
+      .parse(req.body)
     if (exchanging) throw new Problem('正在完成授权，请稍候。', 409)
-    const keys = input.client ?? configured ?? grant?.client
+    const resume =
+      input.resume && !input.client && pending && pending.deadline > now() ? pending : undefined
+    const keys = resume?.client ?? input.client ?? setup ?? configured ?? grant?.client
     if (!keys) throw new Problem('请先配置百度网盘应用的 AppKey 和 SecretKey。')
-    const state = randomBytes(32).toString('hex')
-    pending = { state, client: keys, deadline: now() + 10 * 60000 }
+    if (input.client && !grant && !configured) setup = input.client
+    const state = resume?.state ?? randomBytes(32).toString('hex')
+    pending = resume ?? { state, client: keys, deadline: now() + 10 * 60000 }
     error = ''
     const url = new URL('https://pan.baidu.com/union/oauth/authorize')
     url.search = new URLSearchParams({
@@ -273,15 +289,19 @@ export function directoryAuth({ app, store }: Context, port: number, options: Di
       if (exchanging === attempt) exchanging = undefined
     }
   })
-  app.get('/baidu/oauth/complete', async (_, rep) =>
-    rep
-      .type('text/plain; charset=utf-8')
-      .send('百度网盘目录授权已保存。请返回 Easy GEO 浏览网盘，可以关闭此页。'),
-  )
+  app.get('/baidu/oauth/complete', async (_, rep) => {
+    if (!grant || revoked) return rep.redirect('/#accounts')
+    return rep.type('text/html; charset=utf-8').send(`<!doctype html>
+      <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+      <title>百度网盘已连接 · Easy GEO</title><link rel="stylesheet" href="/app.css"></head>
+      <body class="bd-return"><main class="ws"><div class="bd-tick" aria-hidden="true">✓</div>
+      <h1>百度网盘已连接</h1><p>原页面会自动更新。你可以关闭此页，或返回 Easy GEO 选择素材。</p>
+      <a href="/#accounts">返回平台账号</a></main></body></html>`)
+  })
   app.delete('/api/baidu/oauth', async () => {
     rmSync(file, { force: true })
     clearTimeout(timer)
-    grant = pending = exchanging = undefined
+    setup = grant = pending = exchanging = undefined
     warning = error = ''
     revoked = false
     return { connected: false }

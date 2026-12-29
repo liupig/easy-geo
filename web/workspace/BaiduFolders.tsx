@@ -47,12 +47,13 @@ export function FolderAddress({
   const [value, setValue] = useState('')
   return (
     <form
-      className="ws-row"
+      className="bd-address"
       onSubmit={(e) => {
         e.preventDefault()
         if (!disabled && value.trim()) visit(value)
       }}
     >
+      <Folder size={17} />
       <input
         aria-label="网盘目录路径"
         autoComplete="off"
@@ -152,8 +153,8 @@ export function BaiduFolders({
       <div className="ws-stack bd-drive">
         <small>
           {target === 'drive'
-            ? '这里只列出「我的应用数据/bdpan」下的文件夹。其他位置可使用「目录授权」。'
-            : '这是开放平台授权的目录，可能与当前百度账号不同。请选择允许写入的文件夹。'}
+            ? '正在选择应用目录下的上传位置。需要其他位置时，请切换到「我的网盘」。'
+            : '请选择已授权且允许写入的文件夹。确认后，新上传的文件会保存在这里。'}
         </small>
         <FolderAddress
           key={path}
@@ -198,7 +199,7 @@ export function BaiduFolders({
                   disabled={task.busy}
                   onClick={() => visit(item.path.replace(/^\//, ''))}
                 >
-                  <Folder size={18} />
+                  <Folder className="bd-file-icon folder" size={18} />
                   <span>{item.name}</span>
                   <ChevronRight size={16} />
                 </button>

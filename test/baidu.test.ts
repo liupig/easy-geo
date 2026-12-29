@@ -265,6 +265,35 @@ test('全盘授权并发续期只换一次，重启后使用新凭证，失效�
   }
 })
 
+test('刷新后可继续百度登录，过期后重新签发链接，授权前不落盘', async (t) => {
+  let time = Date.now()
+  const s = fixture(t, { now: () => time, request: async () => Response.json(issued(1)) })
+  const issue = (params: object = {}) => s.request('baidu/oauth', { confirm: true, ...params })
+  const first = await issue({ client })
+  const same = await issue({ resume: true })
+  assert.equal(same.url, first.url)
+  const waiting = await s.request('baidu/oauth')
+  assert.equal(waiting.temporaryClient, true)
+  assert.ok(!JSON.stringify(waiting).includes(client.secretKey))
+  assert.ok(!JSON.stringify(waiting).includes(new URL(first.url).searchParams.get('state')!))
+  time += 600001
+  assert.equal((await s.request('baidu/oauth')).pending, false)
+  const next = await issue()
+  assert.notEqual(next.url, first.url)
+  assert.equal(new URL(next.url).searchParams.get('client_id'), client.appKey)
+  assert.ok(!existsSync(join(s.dir, 'baidu-directory.sealed')))
+  await s.request('baidu/oauth/cancel', { confirm: true })
+  const headers = {
+    host: '127.0.0.1:' + s.port,
+    authorization: 'Bearer ' + readFileSync(join(s.dir, 'api-token'), 'utf8').trim(),
+  }
+  assert.equal(
+    (await s.app.inject({ method: 'DELETE', url: '/api/baidu/oauth', headers })).statusCode,
+    200,
+  )
+  assert.equal((await s.request('baidu/oauth')).configured, false)
+})
+
 test('取消和超时的回调失效，未返回范围时授权失败，保留原连接', async (t) => {
   let time = Date.now()
   let count = 0
@@ -346,7 +375,11 @@ test('平台账号通过目录授权登录，按目录下载选中图片并预�
   await p.getByText('我的视频', { exact: true }).click()
   await p.getByText('海报', { exact: true }).click()
   await p.getByText(image.name, { exact: true }).waitFor()
-  await click('选取本目录素材')
+  await click('视频')
+  await p.getByText('本页没有匹配的文件').waitFor()
+  await click('图片')
+  await click('选取本目录图片')
+  await p.getByText(/已选 1 个 ·/).waitFor()
   if (process.env.EASY_GEO_SCREEN_DIR)
     await p.screenshot({ path: join(process.env.EASY_GEO_SCREEN_DIR, 'directory-selected.png') })
   await click('下载并分发（1）')
@@ -976,11 +1009,30 @@ test('平台账号浏览并下载到素材库，新建二级目录后本地上�
     .waitFor()
   await click('取消')
   assert.equal(written.length, 0)
-  await click('确认上传（1）')
+  await page
+    .locator('.bd-local input[type=file]')
+    .setInputFiles({ name: '另一张.png', mimeType: 'image/png', buffer: png })
+  let release!: () => void
+  const second = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let uploads = 0
+  await page.route('**/api/baidu/upload', async (route) => {
+    if (++uploads === 2) await second
+    await route.continue()
+  })
+  await click('确认上传（2）')
   await click('确认继续')
-  await page.getByText(/已上传到 .*封面/).waitFor()
+  try {
+    await page.getByText(/正在上传 2\/2/).waitFor()
+    await page.getByText(/已上传 1\/2，还有 1 个待完成/).waitFor()
+    assert.equal(await page.getByText(/已上传到 .*封面/).count(), 0)
+  } finally {
+    release()
+  }
+  await page.getByText(/已上传到 .*封面，共 2 个文件/).waitFor()
   assert.deepEqual(created, ['我的作品/封面'])
-  assert.deepEqual(written, ['我的作品/封面/选中的图片.png'])
+  assert.deepEqual(written, ['我的作品/封面/选中的图片.png', '我的作品/封面/另一张.png'])
   await click('关闭')
   await click('内容发布')
   await click('图文')
@@ -994,7 +1046,7 @@ test('平台账号浏览并下载到素材库，新建二级目录后本地上�
     .last()
     .setInputFiles({ name: '新图.png', mimeType: 'image/png', buffer: png })
   await page.getByText(/已备份到百度网盘/).waitFor()
-  assert.equal(written[1], '我的作品/封面/新图.png')
+  assert.equal(written[2], '我的作品/封面/新图.png')
   await click('百度网盘')
   await page.getByText('我的作品', { exact: true }).click()
   await page.getByText(image.name, { exact: true }).waitFor()
@@ -1115,6 +1167,14 @@ test('指定网盘目录跨页选择视频和图片，下载后核对多平台�
   await select('视频', '快手')
   await select('图文', '微博')
   await select('图文', '小红书')
+  const title = page.getByRole('region', { name: '稿件 2' }).getByLabel('标题', { exact: true })
+  const longTitle = '图片'.repeat(9) + '🌟封面'
+  await title.fill(longTitle)
+  await page.getByText('21 / 20 字', { exact: true }).waitFor()
+  assert.equal(await title.inputValue(), longTitle)
+  await click('保留前 20 字')
+  assert.equal(await title.inputValue(), '图片'.repeat(9) + '🌟封')
+  await title.fill('横版')
   await click('预检并核对（4）')
   await page.getByRole('alert').filter({ hasText: '正文' }).waitFor()
   assert.equal(store.history().length, 0)
@@ -1240,7 +1300,7 @@ test('百度网盘面板在移动端读取分享、导入稿件并为新图片�
   await click('百度网盘')
   await page.getByText(image.name, { exact: true }).waitFor()
   await click('分享链接')
-  await page.getByLabel('分享链接', { exact: true }).fill(share.link)
+  await page.getByRole('textbox', { name: '分享链接', exact: true }).fill(share.link)
   await click('读取分享')
   await page.getByText(image.name, { exact: true }).click()
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
