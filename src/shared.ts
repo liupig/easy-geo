@@ -13,9 +13,28 @@ import {
 } from './catalog.ts'
 import { resolved, specFor, variantErrors } from './options.ts'
 import { channelsTitleIssue } from './platforms/channelsTitle.ts'
+import { toutiaoTitleLength } from './platforms/toutiaoTitle.ts'
+export { toutiaoTitleLength } from './platforms/toutiaoTitle.ts'
 
 import { articlePreview } from './workspace/format.ts'
 import { localImage, imagePath } from './workspace/markdown-images.ts'
+function publicImageOrLink(s: string) {
+  try {
+    const url = new URL(s)
+    return (
+      url.protocol === 'https:' &&
+      !url.username &&
+      !url.password &&
+      url.hostname.includes('.') &&
+      !/^(?:localhost|127\.|0\.)/i.test(url.hostname) &&
+      ![...url.searchParams.keys()].some((k) =>
+        /token|password|session|signature|secret|auth|^key$/i.test(k),
+      )
+    )
+  } catch {
+    return false
+  }
+}
 export function issues(base: Draft, accounts: Account[], media: Media[]) {
   const errors: string[] = []
   if (base.kind === 'video' && base.media.length !== 1) errors.push('请上传一个视频')
@@ -44,26 +63,42 @@ export function issues(base: Draft, accounts: Account[], media: Media[]) {
     }
     if (d.kind === 'article') {
       const { images } = articlePreview(d.body, id)
-      if (
-        images.some(
-          (i) =>
-            i.src.startsWith('media:') &&
-            !media.some((m) => m.kind === 'photo' && m.id === i.src.slice(6)),
+      if (spec.provider === 'articleApi') {
+        if (images.some((i) => !publicImageOrLink(i.src)))
+          errors.push(name + ' 仅支持公开的 HTTPS 插图，请先将本地图片上传到图床并替换链接')
+        if (id === 'github' && d.articleSlug && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(d.articleSlug))
+          errors.push('GitHub 文件名仅允许小写字母、数字和单个连字符，不含路径和扩展名')
+        if (id === 'devto') {
+          if (d.canonicalUrl && !publicImageOrLink(d.canonicalUrl))
+            errors.push('DEV.to 原文地址必须是无凭据的公开 HTTPS 链接')
+          if (d.tags.some((t) => !/^[a-z0-9]{1,30}$/.test(t)))
+            errors.push('DEV.to 标签仅限小写英文字母和数字')
+          if (/^\s*---\s*\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.test(d.body))
+            errors.push('DEV.to 请移除开头的 YAML 元数据，使用独立稿字段设置标题和原文地址')
+        }
+        if (id === 'qiita' && d.tags.some((t) => /\s/.test(t))) errors.push('Qiita 标签不能包含空格')
+      } else {
+        if (
+          images.some(
+            (i) =>
+              i.src.startsWith('media:') &&
+              !media.some((m) => m.kind === 'photo' && m.id === i.src.slice(6)),
+          )
         )
-      )
-        errors.push(name + ' 正文图片缺失')
-      const local = images.find((i) => localImage(i.src))
-      if (local)
-        errors.push(
-          name +
-            ' 第 ' +
-            local.line +
-            ' 行本地图片「' +
-            imagePath(local.src) +
-            '」未导入，请用「导入 Markdown」匹配图片',
-        )
-      if (images.some((i) => !localImage(i.src) && !/^media:[a-f0-9-]{36}$/i.test(i.src)))
-        errors.push(name + ' 请先在「已上传文件」将外部图片转存到素材库')
+          errors.push(name + ' 正文图片缺失')
+        const local = images.find((i) => localImage(i.src))
+        if (local)
+          errors.push(
+            name +
+              ' 第 ' +
+              local.line +
+              ' 行本地图片「' +
+              imagePath(local.src) +
+              '」未导入，请用「导入 Markdown」匹配图片',
+          )
+        if (images.some((i) => !localImage(i.src) && !/^media:[a-f0-9-]{36}$/i.test(i.src)))
+          errors.push(name + ' 请先在「已上传文件」将外部图片转存到素材库')
+      }
     }
     if (d.kind === 'photo' && articlePreview(d.body).images.length)
       errors.push(name + ' 图文正文仍有图片引用，请用「导入 Markdown」提取配图')
@@ -73,7 +108,13 @@ export function issues(base: Draft, accounts: Account[], media: Media[]) {
       if (d.kind === 'photo' && media.some((m) => d.media.includes(m.id) && m.size > 16 * 1024 ** 2))
         errors.push('YouTube 社区图片每张不能超过 16 MB')
     } else if (!accounts.some((a) => a.id === id && a.state === 'connected'))
-      errors.push(spec.provider === 'buffer' ? '请先通过 Buffer 连接 ' + name : '请先登录' + name)
+      errors.push(
+        spec.provider === 'buffer'
+          ? '请先通过 Buffer 连接 ' + name
+          : spec.provider === 'articleApi'
+            ? '请先连接 ' + name + ' 的文章 API'
+            : '请先登录' + name,
+      )
     if (spec.photoLimit && d.media.length > spec.photoLimit)
       errors.push(name + ' 最多上传 ' + spec.photoLimit + ' 张图片')
     if (spec.maxVideoBytes && media.some((m) => d.media.includes(m.id) && m.size > spec.maxVideoBytes!))
@@ -97,6 +138,10 @@ export function issues(base: Draft, accounts: Account[], media: Media[]) {
         )
       } else if (v && f.choices && !f.choices.includes(String(v))) {
         errors.push(f.key === 'biliCategory' ? 'B 站分区无效' : name + ' ' + f.label + '无效')
+      } else if (id === 'toutiao' && f.key === 'title' && d.kind === 'article') {
+        const length = toutiaoTitleLength(d.title)
+        if ((f.min && length < f.min) || (f.max && length > f.max))
+          errors.push(`${name}标题计为 ${length} 字，要求 ${f.hint}`)
       } else if (typeof v === 'string' && f.min && Array.from(v.trim()).length < f.min) {
         errors.push(name + ' ' + f.label + '至少 ' + f.min + ' 字')
       } else if (typeof v === 'string' && f.max && Array.from(v).length > f.max) {

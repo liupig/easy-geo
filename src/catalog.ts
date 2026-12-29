@@ -45,7 +45,10 @@ export type Account = {
 }
 export type Media = { id: string; name: string; kind: 'video' | 'photo'; size: number }
 export type Variant = {
+  canonicalUrl?: string
+  articleSlug?: string
   cover?: string
+  articleAi?: string
   title?: string
   body?: string
   tags?: string[]
@@ -55,8 +58,11 @@ export type Variant = {
   biliCover?: number
 }
 export type Draft = Partial<Record<NetworkField, string>> & {
+  canonicalUrl?: string
+  articleSlug?: string
   youtubeWeb?: string
   cover?: string
+  articleAi?: string
   variants?: Partial<Record<Platform, Variant>>
   brief?: string
   summary?: string
@@ -105,7 +111,7 @@ export type Delivery = {
   updated: number
 }
 export type Job = { id: string; created: number; draft: Draft; deliveries: Delivery[] }
-// Driver input order is primary media followed by the optional platform-specific cover.
+// Resolved driver order: primary media, platform cover, then distinct inline images.
 import { inlineIds } from './workspace/format.ts'
 export const mediaIds = (d: Draft) => [
   ...new Set([

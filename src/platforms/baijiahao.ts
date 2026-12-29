@@ -13,7 +13,8 @@ import {
   write,
   uploaded,
 } from './tools.ts'
-import { fillArticle } from './article.ts'
+import { articleCheckbox, fillArticle } from './article.ts'
+import { inlineIds } from '../workspace/format.ts'
 
 const base = 'https://baijiahao.baidu.com/builder/rc/edit?type='
 const title =
@@ -34,6 +35,21 @@ async function insertImage(p: Page, file: string) {
   await wait(modal.getByText(/(?:^|\D)1\s*张上传成功/).first(), '百家号本地图片上传成功', 45000)
   await click(modal.getByRole('button', { name: /^确\s*认$/ }), '插入图片')
   await modal.waitFor({ state: 'hidden', timeout: 10000 })
+}
+async function setArticleCover(p: Page, file: string) {
+  const opener = p.getByText('选择封面', { exact: true }).filter({ visible: true })
+  await click(opener, '百家号单图封面')
+  const modal = p.locator('.cheetah-modal:visible').filter({ hasText: '本地上传' })
+  const input = modal.locator('input[type=file][accept*="image" i]')
+  await input.waitFor({ state: 'attached', timeout: 10000 })
+  if ((await input.count()) !== 1 || (await input.evaluate((n: HTMLInputElement) => n.files?.length)))
+    throw new StepError('百家号封面上传框不唯一或已有附件')
+  await input.setInputFiles(file)
+  await wait(modal.locator('canvas:visible').first(), '单图封面裁剪预览', 30000)
+  const confirm = modal.getByRole('button', { name: /^确\s*定\s*[(（]1[)）]$/ })
+  await click(confirm, '确定单图封面', 30000)
+  await modal.waitFor({ state: 'hidden', timeout: 20000 })
+  await wait(p.locator('[class*="-coverWrapper"] img[class*="-coverImg"]:visible'), '百家号单图封面回显')
 }
 async function setCover(p: Page, file: string) {
   const previews = p.locator('[data-testid=cover-preview]:visible')
@@ -91,8 +107,18 @@ export const baijiahao: PlatformModule = {
   formats: {
     article: {
       titleMax: 64,
+      cover: 'optional',
+      extra: [
+        {
+          key: 'articleAi',
+          label: 'AI 创作声明',
+          type: 'choice',
+          owner: 'setting',
+          choices: ['采用AI生成内容'],
+        },
+      ],
       style: '标题突出可检索的主题和要解决的问题，正文给出明确依据和步骤。',
-      unmanaged: ['自定义图文封面', '创作声明'],
+      unmanaged: ['三图封面', '其他创作声明'],
     },
     video: {
       titleMax: 64,
@@ -104,6 +130,7 @@ export const baijiahao: PlatformModule = {
     },
   },
   url: base + 'news',
+  manageUrl: 'https://baijiahao.baidu.com/builder/rc/content',
   otherUrl: (k) => base + (k === 'video' ? 'videoV2' : 'news'),
   ready: title + ',' + videoInput,
   async prepare(p, d, files) {
@@ -119,18 +146,28 @@ export const baijiahao: PlatformModule = {
       } else await write(p, title, d.title)
       await setCover(p, files[1])
     } else {
+      // A picture can be used both as cover and inline, and the driver deduplicates files.
+      const images = inlineIds(d.body)
+      const ids = [...new Set([...(d.cover ? [d.cover] : []), ...images])]
+      if (ids.length !== files.length) throw new StepError('百家号封面或正文图片缺失')
+      const articleFiles = images.map((id) => files[ids.indexOf(id)])
       const holder = visible(p, iframe)
       await wait(holder.or(visible(p, body)).first(), '百家号正文编辑器')
       if (await holder.isVisible()) {
         const f = await (await holder.elementHandle())?.contentFrame()
         if (!f || (await f.evaluate(() => self.origin)) !== 'https://baijiahao.baidu.com')
           throw new StepError('无法确认百家号正文编辑器')
-        await fillArticle(p, d, title, 'body[contenteditable=true]', f, files, (file) =>
+        await fillArticle(p, d, title, 'body[contenteditable=true]', f, articleFiles, (file) =>
           insertImage(p, file),
         )
-      } else await fillArticle(p, d, title, body, p, files)
+      } else await fillArticle(p, d, title, body, p, articleFiles)
       const none = exact(p, /^(无封面|无图)$/)
-      if (await none.isVisible()) await click(none, '无图封面')
+      if (d.cover) await setArticleCover(p, files[0])
+      else if (await none.isVisible()) await click(none, '无图封面')
+      else if (!images.length && (await exact(p, '选择封面').isVisible()))
+        throw new StepError('百家号当前需要单图封面，请在独立稿中选择封面')
+      await articleCheckbox(p, '自动生成播客', false)
+      if (d.articleAi === '采用AI生成内容') await articleCheckbox(p, '采用AI生成内容', true)
     }
     const submit = visible(p, '[data-testid=publish-btn]')
     return (await submit.isVisible()) ? submit : button(p, /^(发\s*布|立即发布|提交发布)$/)

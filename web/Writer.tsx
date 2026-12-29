@@ -9,6 +9,7 @@ import {
   resolved,
   site,
   specFor,
+  toutiaoTitleLength,
   type Draft,
   type Account,
   type Media,
@@ -54,7 +55,11 @@ export function Writer({ initial, platform, accounts, media, close, apply }: Pro
     const key = f.key
     const value = draft[key]
     const str = Array.isArray(value) ? (tags[id] ?? value.join('，')) : String(value ?? '')
-    const count = Array.isArray(value) ? value.length : Array.from(str).length
+    const count = Array.isArray(value)
+      ? value.length
+      : id === 'toutiao' && key === 'title' && d.kind === 'article'
+        ? toutiaoTitleLength(str)
+        : Array.from(str).length
     const edit = (raw: string) => {
       if (f.owner === 'user') {
         setDraft({ ...d, [key]: raw })
@@ -145,11 +150,12 @@ export function Writer({ initial, platform, accounts, media, close, apply }: Pro
         ) : (
           <input
             aria-label={f.label}
-            placeholder={f.type === 'tags' ? '多个标签用逗号隔开' : '填写' + f.label}
+            placeholder={f.placeholder ?? (f.type === 'tags' ? '多个标签用逗号隔开' : '填写' + f.label)}
             value={str}
             onChange={(e) => edit(e.target.value)}
           />
         )}
+        {f.hint && <small>{f.hint}</small>}
       </label>
     )
   }

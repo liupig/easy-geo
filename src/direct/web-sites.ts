@@ -307,6 +307,62 @@ export async function fillYouTubeEditor(page: Page, ctx: Context) {
 }
 const fieldSelector =
   '[role="textbox"][contenteditable="true"],.ProseMirror[contenteditable="true"],.ql-editor[contenteditable="true"],textarea:not([readonly])'
+async function prepareInstagram(page: Page, ctx: Context) {
+  const dialogs = page.locator('[role=dialog]').filter({ visible: true })
+  const notifications = dialogs.filter({
+    has: page.getByRole('heading', { name: /^(Turn on notifications|开启通知|打开通知)$/i }),
+  })
+  const reelsNotice = dialogs.filter({
+    has: page.getByRole('heading', { name: /^Video posts are now shared as reels$/i }),
+  })
+  await page.addLocatorHandler(notifications, async (box) => {
+    await box.getByRole('button', { name: /^(Not now|暂不|以后再说)$/i }).click()
+  })
+  await page.addLocatorHandler(reelsNotice, async (box) => {
+    await box.getByRole('button', { name: /^OK$/i }).click()
+  })
+  try {
+    const story = ctx.d.format === 'story'
+    const create = /^(New post|Create|创建|新帖子)$/i
+    const menu = page
+      .getByRole('button', { name: create })
+      .or(page.getByRole('link', { name: create }))
+      .or(page.getByRole('menuitem', { name: create }))
+    const post = page
+      .locator('a:has(svg[aria-label="Post" i]),a:has(svg[aria-label="帖子"])')
+      .filter({ visible: true })
+    const entry = await unique(menu.or(post), 'Instagram 创建入口')
+    const directPost = (await post.count()) === 1
+    if (story && directPost)
+      throw new Problem('当前 Instagram 网页没有快拍创建入口，请在手机端发布 Stories')
+    await entry.click()
+    const upload = dialogs.filter({ has: page.locator('input[type=file]') })
+    if (!directPost) {
+      // Some layouts open a picker, others go straight to the ordinary post dialog.
+      const type = story ? /^(Story|快拍)$/i : /^(Post|帖子)$/i
+      const option = page
+        .locator('[role=menuitem], [role=menu] [role=button], [role=menu] a, [role=menu] button')
+        .filter({ hasText: type, visible: true })
+      await option.or(upload).first().waitFor({ timeout: 15000 })
+      if (!(await upload.count())) await (await unique(option, 'Instagram 投稿类型')).click()
+      else if (story) throw new Problem('未确认 Instagram 快拍入口，已停止上传')
+    }
+    if (!onSite('instagram', page)) throw new Problem('Instagram 创作页已变化，已停止上传')
+    await attach(await unique(upload, 'Instagram 素材窗口'), ctx)
+    if (story) return
+    // The first video upload can show an informational dialog above the crop step.
+    const next = dialogs.locator('button,[role=button]').filter({ hasText: /^(Next|下一步)$/i })
+    for (let i = 0; i < 2; i++) await (await unique(next, 'Instagram 下一步', 60000)).click()
+    const editor = await unique(
+      dialogs.filter({ has: page.getByRole('button', { name: /^(Share|分享|共享)$/i }) }),
+      'Instagram 分享窗口',
+    )
+    if (ctx.d.text) await enter(editor.locator(fieldSelector), ctx.d.text)
+  } finally {
+    await page.removeLocatorHandler(notifications)
+    await page.removeLocatorHandler(reelsNotice)
+  }
+}
 export async function prepareStudio(page: Page, p: Exclude<BrowserSite, 'x' | 'substack'>, ctx: Context) {
   if (!onSite(p, page)) throw new Problem('请先在官网重新登录')
   const { d } = ctx
@@ -388,16 +444,7 @@ export async function prepareStudio(page: Page, p: Exclude<BrowserSite, 'x' | 's
     if (d.link) await enter(body.locator('input[id*="link" i],input[placeholder*="link" i]'), d.link)
     return
   }
-  if (p === 'instagram') {
-    await action(body, /^(New post|Create|创建|新帖子)$/i)
-    const type = d.format === 'story' ? /^(Story|快拍)$/i : /^(Post|帖子)$/i
-    if (await body.getByText(type).first().isVisible()) await body.getByText(type).first().click()
-    await attach(body.locator('[role=dialog]').last(), ctx)
-    if (d.format === 'story') return
-    for (let i = 0; i < 2; i++) await action(body.locator('[role=dialog]').last(), /^(Next|下一步)$/i)
-    if (d.text) await enter(body.locator('[role=dialog]').last().locator(fieldSelector), d.text)
-    return
-  }
+  if (p === 'instagram') return prepareInstagram(page, ctx)
   if (p === 'googlebusiness') {
     await action(body, /^(Add update|Add post|添加动态|添加帖子)$/i)
     const item =

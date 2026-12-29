@@ -50,7 +50,7 @@ export type Format = {
   bodyMax?: number
   bodyLabel?: string
   textLimit?: number
-  tags?: 'required' | 'none'
+  tags?: 'required' | 'optional' | 'none'
   maxTags?: number
   extra?: Field[]
   unmanaged?: string[]
@@ -69,6 +69,11 @@ type Descriptor = {
   formats: Partial<Record<Kind, Format>>
 }
 export type PlatformModule = Descriptor & Adapter & { provider?: 'browser' }
+export type ArticleModule = Descriptor & {
+  provider: 'articleApi'
+  url: string
+  manageUrl?: string
+}
 export type BufferModule = Descriptor & {
   provider: 'buffer'
   service: string

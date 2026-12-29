@@ -283,6 +283,7 @@ test('direct routes: 12 networks and all 43 formats, idempotency, receipts, no B
   assert.deepEqual(
     [...networks].sort(),
     listPlatforms(undefined, undefined, 'global')
+      .filter((x) => x.provider === 'buffer')
       .map((x) => x.id)
       .sort(),
   )
@@ -688,7 +689,7 @@ test('Chrome: one-click official login and OAuth callback, all pickers, upload, 
   await panel.getByText(/test-x/).waitFor()
   await panel.getByRole('textbox', { name: '正文' }).fill('hello')
   await panel.getByRole('button', { name: '提交当前稿件' }).click()
-  await panel.getByRole('button',{name:'确认继续'}).click()
+  await panel.getByRole('button', { name: '确认继续' }).click()
   await panel.getByText('平台已接收').waitFor()
   await page.setViewportSize({ width: 390, height: 844 })
   await panel.getByText('账号与投稿').click()
@@ -706,7 +707,7 @@ test('Chrome: one-click official login and OAuth callback, all pickers, upload, 
   await panel.getByRole('button', { name: '加入批次' }).click()
   await panel.getByText(/待提交批次 · 2 个账号/).waitFor()
   await panel.getByRole('button', { name: '确认并批量提交' }).click()
-  await panel.getByRole('button',{name:'确认继续'}).click()
+  await panel.getByRole('button', { name: '确认继续' }).click()
   await panel.getByText('平台已接收', { exact: true }).nth(2).waitFor()
   assert.deepEqual(errors, [])
   const editor = await browser.newPage()

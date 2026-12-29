@@ -61,6 +61,10 @@ export function platformRoutes({ app, store, queue }: Context) {
   })
   app.post<{ Params: { id: string } }>('/api/platforms/:id/login', async (req, rep) => {
     const p = platform.parse(req.params.id)
+    if (site(p).provider === 'articleApi') {
+      await queue.connectArticle(p, req.body)
+      return { accounts: store.accounts() }
+    }
     if (site(p).provider === 'buffer') {
       await queue.connect(p, connection.parse(req.body))
       return { accounts: store.accounts() }

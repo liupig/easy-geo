@@ -6,7 +6,7 @@
 
 Drag files into the web app or connect to the same local service through **MCP, an Agent Skill, the CLI, or the REST API**. You can run Easy GEO without a language model or a model API key.
 
-[29 platforms, 13 verified logins](#supported-platforms) · [Quick start](#quick-start) · [Integrations](#integrations) · [User guide (Chinese)](docs/usage.md) · [MIT license](LICENSE)
+[33 platforms, 14 verified logins](#supported-platforms) · [Quick start](#quick-start) · [Integrations](#integrations) · [User guide (Chinese)](docs/usage.md) · [MIT license](LICENSE)
 
 ![Easy GEO's local web app with account selection on the left, a Markdown article in the center, and a preview and preflight checks on the right](docs/workbench.png)
 
@@ -24,7 +24,7 @@ A platform can accept a submission before the post is publicly visible. Easy GEO
 
 ## Supported platforms
 
-As of **December 28, 2026**, Easy GEO integrates with **29 platforms**. We’ve verified sign-in with real accounts on **13** of them. The remaining **16** await verification.
+As of **December 28, 2026**, Easy GEO integrates with **33 platforms**. We’ve verified sign-in with real accounts on **14** of them. The remaining **19** await verification.
 
 **Checked** means we signed in with a real account. **Unchecked** means sign-in is still unverified. Opening a login page or passing a simulated test doesn’t qualify. A checked box does not guarantee successful publication in every format. Each entry lists the platform ID and available formats.
 
@@ -48,7 +48,14 @@ As of **December 28, 2026**, Easy GEO integrates with **29 platforms**. We’ve 
 - [ ] **NetEase (网易号)** `netease` · Articles
 - [ ] **Tencent Penguin (企鹅号)** `penguin` · Articles
 
-### International platforms · 2 of 12 logins verified
+### International platforms · 3 of 16 logins verified
+
+The four [technical article integrations](docs/technical-publishing.md) support the main workbench, CLI, MCP, REST API, local scheduling, and receipt checks. They use each platform’s own API.
+
+- [ ] **DEV Community** `devto` · Markdown tutorials with an optional canonical URL
+- [x] **GitHub** `github` · New Markdown documents in a selected repository and branch
+- [ ] **WordPress** `wordpress` · Posts on self-hosted HTTPS sites
+- [ ] **Qiita** `qiita` · Markdown articles with tags
 
 - [x] **YouTube** `youtube` · Videos, Shorts, Community image and text posts
 - [x] **X (Twitter)** `x` · Text, images, videos, threads

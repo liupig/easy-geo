@@ -27,13 +27,14 @@ export function Requirements({ direct, initial }: { direct: Overview; initial: P
   const { evidence, inspected } = sources.data
   const list = catalog.filter(
     (p) =>
+      !!evidence[p.id] &&
       (!region || p.region === region) &&
       [
         p.name,
         p.id,
         evidence[p.id].note,
         ...p.kinds.map((k) => kinds[k]),
-        ...(p.region === 'global'
+        ...(p.provider === 'buffer'
           ? formats[p.id as Network].map((f) => formatName(p.id as Network, f))
           : []),
       ].some((x) => x.toLowerCase().includes(query.toLowerCase().trim())),
@@ -46,7 +47,7 @@ export function Requirements({ direct, initial }: { direct: Overview; initial: P
   }
   function detail(id: Platform) {
     const meta = site(id),
-      global = meta.region === 'global',
+      global = meta.provider === 'buffer',
       n = id as Network
     const ways: Channel[] = !global
       ? ['main']
@@ -80,13 +81,19 @@ export function Requirements({ direct, initial }: { direct: Overview; initial: P
           accounts.length === 1 ? accounts[0].identity : undefined,
         )
     const data = evidence[id]
-    const labels = { main: global ? 'Buffer' : '国内官网', api: '官方 API', browser: '网页直连' }
+    const labels = {
+      main: global ? 'Buffer' : meta.provider === 'articleApi' ? '文章 API' : '国内官网',
+      api: '官方 API',
+      browser: '网页直连',
+    }
     const mode = main
       ? meta.modes[f as Kind] === 'draft'
         ? '后台保存到平台草稿箱'
         : global
           ? '经 Buffer 提交'
-          : '后台提交'
+          : meta.provider === 'articleApi'
+            ? '官方 API 提交'
+            : '后台提交'
       : native
         ? id === 'substack'
           ? '后台提交'

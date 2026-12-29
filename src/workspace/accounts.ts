@@ -1,4 +1,5 @@
 import { remember } from './health.ts'
+import { articleConnection } from '../article-api/client.ts'
 import { z } from 'zod'
 import { Expired } from '../platforms/tools.ts'
 import { site } from '../catalog.ts'
@@ -42,6 +43,7 @@ export function accountRoutes({ app, queue, store }: Context) {
       .strictObject({
         platform,
         label,
+        article: articleConnection.optional(),
         connection: z
           .strictObject({
             token: z.string().min(1).max(8192),
@@ -57,11 +59,14 @@ export function accountRoutes({ app, queue, store }: Context) {
     if (db.prepare('SELECT id FROM profiles WHERE platform=? AND label=?').get(p, x.label))
       throw new Problem('同平台账号名不能重复')
     if ((site(p).provider === 'buffer') !== !!x.connection) throw new Problem('账号类型不一致')
+    if ((site(p).provider === 'articleApi') !== !!x.article)
+      throw new Problem('请选择正确的文章账号类型')
     const id = uid()
     queue.busy.add(p)
     try {
       let observed: string | undefined
-      const connection = x.connection ? await queue.buffer.connect(p, x.connection) : undefined
+      const author = x.article ? await queue.articles.connect(p, x.article) : undefined
+      const connection = x.connection ? await queue.buffer.connect(p, x.connection) : author
       const session =
         connection?.session ??
         (await queue.driver.login(p, (v) => {
@@ -69,7 +74,7 @@ export function accountRoutes({ app, queue, store }: Context) {
         }))
       const identity = x.connection
         ? JSON.stringify([x.connection.organizationId, x.connection.channelId, x.connection.board])
-        : null
+        : (author?.identity ?? null)
       if (
         identity &&
         db.prepare('SELECT id FROM profiles WHERE platform=? AND identity=?').get(p, identity)
@@ -100,7 +105,11 @@ export function accountRoutes({ app, queue, store }: Context) {
     if (!a.session) throw new Problem('请重新添加账号')
     queue.busy.add(p)
     try {
-      if (site(p).provider === 'buffer') {
+      if (site(p).provider === 'articleApi') {
+        const who = await queue.articles.verify(p, a.session)
+        remember(store, p, id, who.label)
+        ledger.updateAccount(p, id, a.session)
+      } else if (site(p).provider === 'buffer') {
         await queue.buffer.verify(p, a.session)
         ledger.updateAccount(p, id, a.session)
       } else

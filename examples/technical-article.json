@@ -1,0 +1,34 @@
+{
+  "kind": "article",
+  "platforms": [
+    "devto",
+    "github",
+    "wordpress",
+    "qiita"
+  ],
+  "title": "How to verify a Markdown publishing pipeline",
+  "body": "## Verify the result\n\nRead the published document without credentials and compare the content with the approved source.",
+  "variants": {
+    "devto": {
+      "tags": [
+        "markdown",
+        "testing"
+      ],
+      "canonicalUrl": "https://example.org/docs/verify-markdown/"
+    },
+    "github": {
+      "articleSlug": "verify-markdown-publishing"
+    },
+    "wordpress": {
+      "summary": "A practical check for published Markdown."
+    },
+    "qiita": {
+      "title": "Markdown 記事の公開結果を確認する方法",
+      "body": "## 公開結果の確認\n\nログインせずに公開記事を取得し、承認済みの原稿と本文を照合します。",
+      "tags": [
+        "Markdown",
+        "テスト"
+      ]
+    }
+  }
+}

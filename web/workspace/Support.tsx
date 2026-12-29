@@ -46,7 +46,7 @@ const buckets = {
   none: ['未验收', CircleDashed],
 } as const
 type Bucket = keyof typeof buckets
-const routes = { browser: '官网发布', direct: '海外直连', buffer: 'Buffer' }
+const routes = { browser: '官网发布', direct: '海外直连', buffer: 'Buffer', articleApi: '文章 API' }
 type Route = keyof typeof routes
 type Result = { group: Exclude<Bucket, 'all'>; label: string }
 export function outcome(entry?: CoverageEntry): Result {

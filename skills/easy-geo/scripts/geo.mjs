@@ -8,7 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 
 const [action, arg, key] = process.argv.slice(2)
 const usage =
-  'geo.mjs options [kind] [platform] | mcp [media-root] | config [media-root] | save <json> | platforms [kind|all] [group|all] [region] | channels <platform> | connect <platform> <organization> <channel> [board] | sync <job> <platform> | login <platform> | verify <platform> | upload <file> | import-md <file.md> <draft.json> [article|photo] [root] | check <json> | submit <json> <request-id> [snapshot] | status <job> | wait <job> | recent | retry <job> <platform> | cancel <job> | key | profiles | delivery <id> | reconcile <id> | resolve <id> <json> | documents | document <json> | revisions <id> | revise <id> <json> | revision <id> | assets | schedules | dispatch-preview <json> | dispatch <json> <request-id> | reschedule <id> <json> | unschedule <id> <json>'
+  'geo.mjs options [kind] [platform] | mcp [media-root] | config [media-root] | save <json> | platforms [kind|all] [group|all] [region] | channels <platform> | connect <platform> <organization> <channel> [board] | connect-article <platform> [repository|site] [branch|user] | sync <job> <platform> | login <platform> | verify <platform> | upload <file> | import-md <file.md> <draft.json> [article|photo] [root] | check <json> | submit <json> <request-id> [snapshot] | status <job> | wait <job> | recent | retry <job> <platform> | cancel <job> | key | profiles | delivery <id> | reconcile <id> | resolve <id> <json> | documents | document <json> | revisions <id> | revise <id> <json> | revision <id> | assets | schedules | dispatch-preview <json> | dispatch <json> <request-id> | reschedule <id> <json> | unschedule <id> <json>'
 const readJSON = (file) => JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
 const segment = (value) => {
   if (!value || !/^[a-zA-Z0-9_-]+$/.test(value)) throw Error(usage)
@@ -155,6 +155,25 @@ async function run() {
       if (key && key !== 'all') query.set('group', segment(key))
       if (process.argv[5]) query.set('region', segment(process.argv[5]))
       return request('platforms?' + query)
+    }
+    case 'connect-article': {
+      if (!['devto', 'github', 'wordpress', 'qiita'].includes(arg))
+        throw Error('请选择 devto、github、wordpress 或 qiita')
+      const config =
+        arg === 'github'
+          ? {
+              target: key,
+              branch: process.argv[5],
+              ...(process.env.EASY_GEO_GITHUB_TOKEN
+                ? { token: process.env.EASY_GEO_GITHUB_TOKEN }
+                : { cli: true }),
+            }
+          : arg === 'wordpress'
+            ? { target: key, user: process.argv[5], token: process.env.EASY_GEO_WORDPRESS_APP_PASSWORD }
+            : { token: process.env[arg === 'devto' ? 'EASY_GEO_DEVTO_KEY' : 'EASY_GEO_QIITA_TOKEN'] }
+      if (!config.cli && !config.token) throw Error('请在本机工作台连接，或先设置对应授权环境变量')
+      const { accounts } = await request('platforms/' + segment(arg) + '/login', 'POST', config)
+      return accounts.find((a) => a.id === arg)
     }
     case 'login':
       return request('platforms/' + segment(arg) + '/login', 'POST')

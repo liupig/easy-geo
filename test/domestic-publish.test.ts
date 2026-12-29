@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import type { Browser } from 'playwright-core'
 import { launch, publishPage, submissionState } from '../src/browser.ts'
-import { blank } from '../src/shared.ts'
+import { blank, issues, resolved, toutiaoTitleLength, type Draft } from '../src/shared.ts'
+import { write } from '../src/platforms/tools.ts'
 import { browserAdapter } from '../src/platforms/index.ts'
 import { waitChannelsVideo } from '../src/platforms/channels.ts'
 import { channelsTitleIssue } from '../src/platforms/channelsTitle.ts'
@@ -29,7 +30,7 @@ const title = '上传完成为什么不等于发布成功'
 const body = '上传完成时，服务器还可能在处理视频。核对作品管理，避免重复投稿。'
 async function editor(
   t: TestContext,
-  site: 'douyin' | 'channels' | 'weibo' | 'zhihu' | 'toutiao' | 'csdn',
+  site: 'douyin' | 'channels' | 'weibo' | 'zhihu' | 'toutiao' | 'csdn' | 'baijiahao',
   html: string,
   list?: () => string,
 ) {
@@ -304,6 +305,106 @@ test('Zhihu direct publish without a dialog captures a new work ID and clicks on
   assert.equal(await p.locator('button').getAttribute('data-n'), '1')
   assert.deepEqual(proof, [{ workId: '200', url: 'https://zhuanlan.zhihu.com/p/200' }])
 })
+test('Toutiao checks the resolved title with the same units as the editor', () => {
+  const d: Draft = { ...blank('article'), title: '项目'.repeat(15) + 'AI', body, platforms: ['toutiao'] }
+  const account = { id: 'toutiao' as const, state: 'connected' as const, message: '', updated: 0 }
+  assert.equal(toutiaoTitleLength('项目A B'), 3)
+  assert.equal(toutiaoTitleLength('项目A、B'), 4)
+  assert.equal(toutiaoTitleLength('ABC'), 2)
+  assert.match(issues(d, [account], []).join(), /31 字/)
+  d.variants = { toutiao: { title: 'AI' } }
+  assert.match(issues(d, [account], []).join(), /1 字/)
+  d.variants.toutiao!.title = '中'.repeat(28) + 'A B C'
+  assert.deepEqual(issues(d, [account], []), [])
+  d.variants.toutiao!.articleAi = '采用AI生成内容'
+  assert.match(issues(d, [account], []).join(), /声明无效/)
+})
+
+test('Toutiao clears late exclusivity defaults and keeps the requested AI disclosure', async (t) => {
+  const p = await editor(
+    t,
+    'toutiao',
+    '<input placeholder="标题"><div class="ProseMirror" contenteditable=true oninput="setTimeout(()=>document.querySelector(\'#first\').checked=true,500)"></div>' +
+      '<label><input type=checkbox id=first>头条首发</label><label><input type=checkbox id=ai>引用AI</label>' +
+      '<button>预览并发布</button><button>确认发布</button>',
+  )
+  const d: Draft = {
+    ...blank('article'),
+    title,
+    body,
+    platforms: ['toutiao'],
+    variants: { toutiao: { articleAi: '引用AI' } },
+  }
+  const a = browserAdapter('toutiao')
+  await assert.rejects(
+    a.prepare(p, { ...d, title: '中'.repeat(31) }, [], () => {}),
+    /31 字/,
+  )
+  assert.equal(await p.locator('.ProseMirror').innerText(), '')
+  await a.prepare(p, resolved(d, 'toutiao'), [], () => {})
+  assert.equal(await p.locator('#first').isChecked(), false)
+  assert.equal(await p.locator('#ai').isChecked(), true)
+})
+
+test('Baijiahao accepts a single terminal caret marker only in the UEditor body', async (t) => {
+  const p = await editor(t, 'baijiahao', '<div contenteditable=true></div>')
+  const append = (suffix: string) =>
+    p.locator('div').evaluate((el, s) => {
+      el.addEventListener(
+        'input',
+        () => {
+          el.textContent += s
+        },
+        { once: true },
+      )
+    }, suffix)
+  await append('\u200d')
+  await write(p, 'div', '项目👩‍💻', true)
+  await append('\u200d')
+  await assert.rejects(write(p, 'div', body), /未完整写入/)
+  await append('\u200d\u200d')
+  await assert.rejects(write(p, 'div', body, true), /未完整写入/)
+  await p.locator('div').evaluate((el) =>
+    el.addEventListener(
+      'input',
+      () => {
+        el.textContent = '少字\u200d'
+      },
+      { once: true },
+    ),
+  )
+  await assert.rejects(write(p, 'div', body, true), /未完整写入/)
+})
+
+test('Baijiahao separates the single cover from article text and turns off podcast generation', async (t) => {
+  const p = await editor(
+    t,
+    'baijiahao',
+    '<input placeholder="标题"><div class="ProseMirror" contenteditable=true></div>' +
+      '<label><input type=checkbox checked id=podcast onchange="this.checked=true;setTimeout(()=>this.checked=false,250)">自动生成播客</label><label><input type=checkbox id=ai>采用AI生成内容</label>' +
+      '<button onclick="document.querySelector(\'.cheetah-modal\').hidden=false">选择封面</button>' +
+      '<div class="cheetah-modal" hidden>本地上传<input type=file accept="image/*" onchange="this.nextElementSibling.hidden=false"><canvas hidden></canvas>' +
+      '<button onclick="this.parentElement.hidden=true;document.querySelector(\'img\').hidden=false">确定 (1)</button></div>' +
+      '<div class="test-coverWrapper"><img class="test-coverImg" hidden src="https://img.example/cover"></div>' +
+      "<button onclick=\"this.innerText='已投稿';document.querySelector('aside').innerText='提交成功，正在审核中...'\">发布</button><aside></aside>",
+  )
+  const d: Draft = {
+    ...blank('article'),
+    title,
+    body,
+    platforms: ['baijiahao'],
+    variants: { baijiahao: { cover: 'demo', articleAi: '采用AI生成内容' } },
+  }
+  const target = resolved(d, 'baijiahao')
+  let count = 0
+  await publishPage(p, 'baijiahao', target, [picture], () => count++)
+  assert.equal(count, 1)
+  assert.equal(await p.locator('.ProseMirror').innerText(), body)
+  assert.equal(await p.locator('#podcast').isChecked(), false)
+  assert.equal(await p.locator('#ai').isChecked(), true)
+  assert.equal(await p.locator('.test-coverImg').isVisible(), true)
+})
+
 test('Toutiao matches the new work after a save error without clicking publish again', async (t) => {
   let calls = 0
   const p = await editor(

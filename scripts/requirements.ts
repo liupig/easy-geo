@@ -12,7 +12,11 @@ const lines = [
   '',
   '最近核对日期为 ' +
     inspected +
-    '。范围覆盖工作台的 17 个国内平台和 12 个海外平台。每个入口已尝试打开，未上传或提交新作品。',
+    '。范围覆盖工作台的 ' +
+    catalog.filter((p) => p.region === 'cn').length +
+    ' 个国内平台和 ' +
+    catalog.filter((p) => p.region === 'global').length +
+    ' 个海外平台。接口说明与实投记录分别核对。',
   '',
   '下面列的是 Easy GEO 当前表单和本机校验的要求。官方接口、网页与 Buffer 分开列出。字段是否能在官网填写、是否被账号权限允许、是否已有真实回执，分别核对。看到编辑页只证明入口及部分字段可见。',
   '',
@@ -54,7 +58,7 @@ for (const p of catalog) {
       a.note,
     '',
   )
-  if (p.region === 'global') {
+  if (p.provider === 'buffer') {
     const n = p.id as Network
     for (const f of formats[n]) {
       if (webSupported(n)) row('网页直连 · ' + formatName(n, f), directRequirements(n, f, true))
@@ -64,7 +68,13 @@ for (const p of catalog) {
   for (const k of p.kinds)
     if (p.id !== 'youtube' || k === 'video')
       row(
-        (p.region === 'global' ? 'Buffer' : p.modes[k] === 'draft' ? '存入草稿' : '国内官网') +
+        (p.provider === 'articleApi'
+          ? '文章 API'
+          : p.provider === 'buffer'
+            ? 'Buffer'
+            : p.modes[k] === 'draft'
+              ? '存入草稿'
+              : '国内官网') +
           ' · ' +
           kinds[k],
         regularRequirements(p.id, k),

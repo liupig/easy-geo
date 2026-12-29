@@ -45,6 +45,7 @@ import {
   site,
   status,
   specFor,
+  toutiaoTitleLength,
   modeFor,
   resolved,
   type Account,
@@ -58,6 +59,7 @@ import './app.css'
 import { PlatformDirectory, PlatformRows } from './Platforms.tsx'
 import { Writer, setCategory } from './Writer.tsx'
 import { BufferConnection } from './BufferConnection.tsx'
+import { ArticleConnection } from './ArticleConnection.tsx'
 import { DirectPanel, DirectSignIn, emptyDirect } from './Direct.tsx'
 import { networks, formats, youtubeFormat, type Network } from '../src/direct/catalog.ts'
 import { networkFields } from '../src/platforms/definition.ts'
@@ -343,7 +345,13 @@ function App() {
     return limits.length ? Math.min(...limits) : fallback
   }
   const maxTags = sharedLimit(sharedTags, 'tags', 5)
-  const maxTitle = sharedLimit(sharedTitle, 'title', 100)
+  const toutiaoOnly = sharedTitle.length === 1 && sharedTitle[0] === 'toutiao'
+  const maxTitle = sharedLimit(
+    toutiaoOnly ? sharedTitle : sharedTitle.filter((id) => id !== 'toutiao'),
+    'title',
+    100,
+  )
+  const titleLength = toutiaoOnly ? toutiaoTitleLength(d.title) : Array.from(d.title).length
   const update = (part: Partial<Draft>) =>
     setDrafts((ds) => {
       const current = ds[kind]
@@ -421,14 +429,20 @@ function App() {
   }
   const login = (id: Platform) =>
     run(async () => {
-      if (site(id).provider === 'buffer') return setConnecting(id)
+      if (site(id).provider !== 'browser') return setConnecting(id)
       const data = await api<{ accounts: Account[] }>('platforms/' + id + '/login', 'POST')
       setAccounts(data.accounts)
       toast('请在新窗口登录' + site(id).name + '，验证通过后窗口会自动关闭')
     })
   const verify = (id: Platform) =>
     run(async () => {
-      toast(site(id).provider === 'buffer' ? '正在核对 Buffer 渠道…' : '正在打开创作页检测登录状态…')
+      toast(
+        site(id).provider === 'buffer'
+          ? '正在核对 Buffer 渠道…'
+          : site(id).provider === 'articleApi'
+            ? '正在核对文章 API 身份…'
+            : '正在打开创作页检测登录状态…',
+      )
       const a = await api<Account>('platforms/' + id + '/verify', 'POST')
       await refresh()
       toast(a.state === 'connected' ? site(id).name + ' 连接正常' : a.message)
@@ -558,7 +572,9 @@ function App() {
           {id === 'x' && webAccount && (
             <small className="channel-name">{webAccount.identity.label} · 直连</small>
           )}
-          {viaBuffer && on && !browserChannel && <small className="channel-name">{a?.message}</small>}
+          {(viaBuffer || site(id).provider === 'articleApi') && on && !browserChannel && (
+            <small className="channel-name">{a?.message}</small>
+          )}
           {!manage && modeFor(id, kind) === 'draft' && <span className="draft-note">仅存草稿</span>}
           {!manage && (
             <TargetCheck
@@ -671,7 +687,13 @@ function App() {
             </>
           ) : !viaBuffer || (manage && id !== 'x') ? (
             <button disabled={busy || !online} className="link login" onClick={() => login(id)}>
-              {viaBuffer ? (manage ? '连接 Buffer' : '连接') : '登录'}
+              {viaBuffer
+                ? manage
+                  ? '连接 Buffer'
+                  : '连接'
+                : site(id).provider === 'articleApi'
+                  ? '连接 API'
+                  : '登录'}
               {manage && <ArrowUpRight size={14} />}
             </button>
           ) : null}
@@ -1127,8 +1149,8 @@ function App() {
                         maxLength={100}
                         onChange={(e) => update({ title: e.target.value })}
                       />
-                      <small className={Array.from(d.title).length > maxTitle ? 'warn' : ''}>
-                        {Array.from(d.title).length} / {maxTitle}
+                      <small className={titleLength > maxTitle ? 'warn' : ''}>
+                        {titleLength} / {maxTitle}
                       </small>
                     </div>
                     {specs.map((s) => {
@@ -1136,7 +1158,10 @@ function App() {
                       return title?.min && sharedTitle.includes(s.id) ? (
                         <p key={s.id} className="platform-hint">
                           {s.name}
-                          {title.label} · {title.min}–{title.max} 字
+                          {title.label} · {title.hint ?? `${title.min}–${title.max} 字`}
+                          {s.id === 'toutiao' &&
+                            !toutiaoOnly &&
+                            `，当前 ${toutiaoTitleLength(d.title)} 字`}
                         </p>
                       ) : null
                     })}
@@ -1935,7 +1960,23 @@ function App() {
           refresh={() => Promise.all([refresh(), coverage.reload()])}
         />
       )}
-      {connecting && (
+      {connecting && site(connecting).provider === 'articleApi' && (
+        <ArticleConnection
+          id={connecting}
+          close={() => setConnecting(undefined)}
+          connect={async (input) => {
+            const data = await api<{ accounts: Account[] }>(
+              'platforms/' + connecting + '/login',
+              'POST',
+              input,
+            )
+            setAccounts(data.accounts)
+            await profiles.reload()
+            toast('已连接 ' + site(connecting).name)
+          }}
+        />
+      )}
+      {connecting && site(connecting).provider === 'buffer' && (
         <BufferConnection
           id={connecting}
           close={() => setConnecting(undefined)}

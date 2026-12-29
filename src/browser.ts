@@ -334,7 +334,7 @@ export async function publishPage(
   if (
     display &&
     (display.images.some((image) => !/^media:[a-f0-9-]{36}$/.test(image.src)) ||
-      inlineIds(d.body).length !== files.length)
+      new Set([...inlineIds(d.body), ...(d.cover ? [d.cover] : [])]).size !== files.length)
   )
     throw new StepError('请先导入并核对所有正文插图，已停止提交')
   const managed = !draftOnly && d.kind === 'article' && (id === 'zhihu' || id === 'toutiao')

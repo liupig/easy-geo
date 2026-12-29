@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { server } from '../src/server.ts'
 import { launch } from '../src/browser.ts'
+import { ArticleClient } from '../src/article-api/client.ts'
 
 test(
   'stdio MCP imports only allowed media, previews, submits the checked snapshot once and reads receipts',
@@ -74,6 +75,15 @@ test(
       'connected',
     )
     assert.equal((await tool('geo_options', { kind: 'photo', platform: 'weibo' })).specs[0].id, 'weibo')
+    const technical = (await tool('geo_platforms', { kind: 'article' })).filter(
+      (p: { provider: string }) => p.provider === 'articleApi',
+    )
+    assert.deepEqual(
+      technical.map((p: { id: string }) => p.id),
+      ['devto', 'github', 'wordpress', 'qiita'],
+    )
+    const dev = (await tool('geo_options', { kind: 'article', platform: 'devto' })).specs[0]
+    assert(dev.fields.some((f: { key: string }) => f.key === 'canonicalUrl'))
     copyFileSync('web/icons/zhihu.png', join(root, '封面 图.png'))
     copyFileSync('web/icons/zhihu.png', join(home, 'private.png'))
     await tool('geo_upload', { path: '../private.png' }, true)
@@ -113,6 +123,44 @@ test(
     assert.equal((await tool('geo_status', { jobId: first.id })).deliveries[0].state, 'accepted')
     assert.equal((await tool('geo_recent')).length, 1)
     assert.equal((await tool('geo_check', { draft })).requestId, undefined)
+    const article = {
+      kind: 'article',
+      platforms: ['devto'],
+      title: 'Test setup',
+      body: '## Local test\n\nTest body',
+    }
+    let writes = 0
+    queue.articles = new ArticleClient(async (r) => {
+      assert.equal(new URL(r.url).hostname, 'dev.to')
+      if (r.url.endsWith('/users/me')) return { status: 200, data: { id: 17, username: 'reader' } }
+      if (r.body) {
+        writes++
+        assert.equal(JSON.parse(r.body).article.body_markdown, article.body)
+      } else assert(!r.headers['api-key'])
+      return {
+        status: r.body ? 201 : 200,
+        data: {
+          id: 71,
+          user: { username: 'reader' },
+          url: 'https://dev.to/reader/test-setup-abc',
+          title: article.title,
+          body_markdown: article.body,
+          published_at: '2026-01-01',
+        },
+      }
+    })
+    await queue.connectArticle('devto', { token: 'mock-session' })
+    const preflight = await tool('geo_check', { draft: article })
+    assert.equal(preflight.ok, true)
+    const confirmed = { requestId: preflight.requestId, confirmed: true }
+    const job = await tool('geo_submit', confirmed)
+    while (queue.tasks.size) await Promise.all(queue.tasks)
+    assert.equal((await tool('geo_submit', confirmed)).id, job.id)
+    const [receipt] = (await tool('geo_status', { jobId: job.id })).deliveries
+    assert.equal(writes, 1)
+    assert.equal(receipt.state, 'accepted')
+    assert.equal(receipt.visibility, 'public')
+    assert.equal(receipt.url, 'https://dev.to/reader/test-setup-abc')
   },
 )
 

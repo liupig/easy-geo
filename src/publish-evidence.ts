@@ -7,6 +7,22 @@ const ref = (source: string, note: string): Evidence => ({ source, note, level: 
 const entry = (source: string, note: string): Evidence => ({ source, note, level: 'entry' })
 export const inspected = '2026-12-28'
 export const evidence: Record<Platform, Evidence> = {
+  devto: ref(
+    'https://developers.forem.com/api/v1',
+    '使用 DEV API Key，最多四个标签。跨站转载可标记原文，AI 辅助稿需披露并遵守社区规范。',
+  ),
+  github: ref(
+    'https://docs.github.com/en/rest/repos/contents',
+    '连接指定仓库和分支。只新增 docs/articles 下的 Markdown 文件，不替换已有文档。',
+  ),
+  wordpress: ref(
+    'https://developer.wordpress.org/rest-api/reference/posts/',
+    '自托管 WordPress REST API，使用 HTTPS 和应用程序密码，账号需有发布权限。',
+  ),
+  qiita: ref(
+    'https://qiita.com/api/v2/docs',
+    '访问令牌需包含 read_qiita 和 write_qiita。正文使用 Markdown，提供 1 至 5 个标签。',
+  ),
   douyin: editor(
     'https://creator.douyin.com/creator-micro/content/upload',
     '看到了视频文件入口。上传后再核对封面、声明和定时选项。',

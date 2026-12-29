@@ -111,7 +111,9 @@ test('Markdown import keeps positions, repeated uses, references, escaped images
 })
 
 test('article validation covers all domestic destinations, original IDs stay in their own platform variant', () => {
-  const platforms = catalog.filter((x) => x.kinds.includes('article')).map((p) => p.id)
+  const platforms = catalog
+    .filter((x) => x.region === 'cn' && x.kinds.includes('article'))
+    .map((p) => p.id)
   assert.equal(platforms.length, 11)
   const data = {
     ...blank('article'),

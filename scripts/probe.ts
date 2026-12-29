@@ -6,6 +6,10 @@ import { ready, exact, gated, sleep } from '../src/platforms/tools.ts'
 const browser = await launch()
 async function probe(id: keyof typeof adapters) {
   const a = adapters[id]
+  if (a.provider === 'articleApi') {
+    console.log(id, '通过技术文章 API 连接，请在账号页检测授权')
+    return
+  }
   if (a.provider === 'buffer') {
     console.log(id, '由 Buffer API 提供，跳过网页登录探测')
     return

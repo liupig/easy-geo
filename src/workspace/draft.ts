@@ -26,7 +26,10 @@ const tags = z
   )
   .max(10)
 const overrides = z.strictObject({
+  canonicalUrl: z.string().trim().max(2048).optional(),
+  articleSlug: z.string().trim().max(96).optional(),
   cover: z.uuid().optional(),
+  articleAi: z.string().max(32).optional(),
   title: z.string().trim().max(100).optional(),
   body: z.string().max(100000).optional(),
   tags: tags.optional(),

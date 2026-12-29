@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { catalog, site, type Platform } from '../../src/shared.ts'
 import type { Group, Profile } from '../../src/workspace/contracts.ts'
 import { BufferConnection } from '../BufferConnection.tsx'
+import { ArticleConnection } from '../ArticleConnection.tsx'
 import type { Network } from '../../src/direct/catalog.ts'
 import { api } from './api.ts'
 import { Panel, useData, useTask } from './ui.tsx'
@@ -16,7 +17,13 @@ export function Profiles({ close, direct }: { close: () => void; direct: (p: Net
     [buffer, connect] = useState(false)
   const [group, edit] = useState<Group>({ name: '', members: [], id: '' })
   async function create(connection?: unknown) {
-    list.set(await api<Accounts>('accounts', 'POST', { platform: p, label, connection }))
+    list.set(
+      await api<Accounts>('accounts', 'POST', {
+        platform: p,
+        label,
+        ...(site(p).provider === 'articleApi' ? { article: connection } : { connection }),
+      }),
+    )
     rename('')
   }
   function reset() {
@@ -54,14 +61,17 @@ export function Profiles({ close, direct }: { close: () => void; direct: (p: Net
             <button
               className="ws-cta"
               disabled={t.busy || !label.trim()}
-              onClick={() => (site(p).provider === 'buffer' ? connect(true) : t.run(() => create()))}
+              onClick={() => (site(p).provider !== 'browser' ? connect(true) : t.run(() => create()))}
             >
               {site(p).provider === 'buffer' ? '新增 Buffer 渠道' : '新增账号'}
             </button>
           </>
         )}
       </div>
-      {buffer && (
+      {buffer && site(p).provider === 'articleApi' && (
+        <ArticleConnection id={p} close={() => connect(false)} connect={create} />
+      )}
+      {buffer && site(p).provider === 'buffer' && (
         <BufferConnection
           id={p}
           close={() => connect(false)}
@@ -72,7 +82,7 @@ export function Profiles({ close, direct }: { close: () => void; direct: (p: Net
         />
       )}
       <h3>选择组内账号 · 已选 {group.members.length} 个</h3>
-      <small>分组用于国内账号与 Buffer 渠道。海外直连在投稿时选择身份，分别加入批次。</small>
+      <small>分组支持国内账号、文章 API 和 Buffer 渠道。海外直连在投稿时选择身份，分别加入批次。</small>
       {list.data.profiles.map((a) => (
         <div key={a.id} className="ws-between">
           <label className="ws-check">

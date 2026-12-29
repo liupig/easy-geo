@@ -1,4 +1,5 @@
 import { remember } from './workspace/health.ts'
+import { ArticleClient } from './article-api/client.ts'
 import type { directRoutes } from './direct/routes.ts'
 import type { Driver } from './browser.ts'
 import { mediaIds, modeFor, site, type Platform } from './shared.ts'
@@ -15,6 +16,7 @@ export class Queue {
     public store: Store,
     public driver: Driver,
     public buffer = new BufferClient(),
+    public articles = new ArticleClient(),
   ) {}
   private start(p: Platform, action: () => Promise<void>) {
     this.busy.add(p)
@@ -37,6 +39,19 @@ export class Queue {
     try {
       const { label, session } = await this.buffer.connect(p, input)
       this.store.setAccount(p, 'connected', label, session)
+    } finally {
+      this.busy.delete(p)
+      this.pump()
+    }
+  }
+  async connectArticle(p: Platform, input: unknown) {
+    this.ensureCanConnect(p)
+    if (site(p).provider !== 'articleApi') throw new Problem('请选择技术文章平台')
+    this.busy.add(p)
+    try {
+      const { session, label } = await this.articles.connect(p, input)
+      this.store.setAccount(p, 'connected', label, session)
+      remember(this.store, p, p, label)
     } finally {
       this.busy.delete(p)
       this.pump()
@@ -70,7 +85,11 @@ export class Queue {
     if (!a.session || a.state !== 'connected') throw new Problem('请先登录该平台')
     this.busy.add(p)
     try {
-      if (site(p).provider === 'buffer') {
+      if (site(p).provider === 'articleApi') {
+        const who = await this.articles.verify(p, a.session)
+        remember(this.store, p, p, who.label)
+        this.store.refresh(p, a.session)
+      } else if (site(p).provider === 'buffer') {
         await this.buffer.verify(p, a.session)
         this.store.refresh(p, a.session)
       } else
@@ -175,6 +194,29 @@ export class Queue {
             return
           }
           const files = mediaIds(draft).map((m) => this.store.file(m))
+          if (site(p).provider === 'articleApi') {
+            if (files.length) throw new StepError('技术文章只接受公开 HTTPS 插图')
+            const link = await this.articles.publish(p, a.session!, draft, commit)
+            this.store.ledger.proof(meta.id, link, 'platform')
+            this.store.mark(job, p, 'submitting', '已接收并返回作品链接，正在核对公开正文')
+            // No failure of the independent read may send a successful write again.
+            const visible = await this.articles
+              .inspect(p, a.session!, draft, link.workId, link.url!)
+              .catch(() => false)
+            if (visible)
+              this.store.db
+                .prepare(
+                  "UPDATE delivery_meta SET visibility='public' WHERE id=? AND workId=? AND url=?",
+                )
+                .run(meta.id, link.workId, link.url!)
+            this.store.mark(
+              job,
+              p,
+              'accepted',
+              visible ? '已在未登录状态核对作品编号和正文' : '平台已接收，公开正文尚未核实',
+            )
+            return
+          }
           if (site(p).provider === 'buffer') {
             const result = await this.buffer.publish(
               p,

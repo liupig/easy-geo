@@ -15,6 +15,10 @@ export type PrivateAccount = {
 }
 export type Target = { profile?: string; revision?: string; scheduled?: number; label?: string }
 const domains: Record<Platform, string> = {
+  devto: 'dev.to',
+  github: 'github.com',
+  wordpress: 'wordpress.com',
+  qiita: 'qiita.com',
   douyin: 'douyin.com',
   bilibili: 'bilibili.com',
   kuaishou: 'kuaishou.com',
@@ -192,6 +196,7 @@ export class Ledger {
       payload.tags,
       payload.media.map(hash),
       payload.cover ? hash(payload.cover) : null,
+      ...(p === 'github' ? [payload.articleSlug] : []),
     ])
   }
   duplicate(d: Draft, p: Platform, profile: string) {
@@ -265,7 +270,11 @@ export class Ledger {
     let url: string | undefined
     if (link.url)
       try {
-        url = canonicalLink(link.url, old.platform)
+        // The article client already checked the exact origin of the bound, self-hosted site.
+        url = canonicalLink(
+          link.url,
+          old.platform === 'wordpress' && source === 'platform' ? undefined : old.platform,
+        )
       } catch (e) {
         if (source === 'manual') throw e
       }

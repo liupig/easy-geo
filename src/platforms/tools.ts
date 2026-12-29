@@ -72,7 +72,7 @@ export async function fill(p: Editor, css: string, value: string, label = '标�
   if (actual?.trim() !== value.trim()) throw new StepError(label + '未完整写入，可能超长')
 }
 export const titleFields = 'input[placeholder*="标题"],textarea[placeholder*="标题"]'
-export async function write(p: Editor, css: string, value: string) {
+export async function write(p: Editor, css: string, value: string, baijiahaoBody = false) {
   if (!value) return
   const l = await wait(visible(p, css), '正文编辑器', 30000)
   if (await l.evaluate((e) => e.matches('textarea,input'))) return fill(p, css, value, '正文')
@@ -83,7 +83,12 @@ export async function write(p: Editor, css: string, value: string) {
   await sleep(300)
   const norm = (s: string) => s.replace(/[\s\u200b]/g, '')
   const actual = await l.evaluate((e) => e.textContent || '')
-  if (norm(actual) !== norm(value)) throw new StepError('正文未完整写入，已停止提交')
+  const written = norm(actual)
+  const expected = norm(value)
+  // Baijiahao's UEditor appends a zero-width joiner as a caret marker.
+  // Accept only one extra terminal marker. Never strip joiners from the draft.
+  if (written !== expected && !(baijiahaoBody && written === expected + '\u200d'))
+    throw new StepError('正文未完整写入，已停止提交')
 }
 export async function markdown(p: Editor, value: string) {
   const cm = visible(p, '.CodeMirror')
@@ -169,7 +174,7 @@ export async function waitEnabled(l: Locator, timeout = 45000) {
 }
 export async function confirmDialog(p: Page, pattern: RegExp) {
   const confirm = p
-    .locator('[role=dialog],.modal,.ant-modal,.el-dialog,.semi-modal,.d-modal')
+    .locator('[role=dialog],.modal,.ant-modal,.el-dialog,.semi-modal,.d-modal,.cheetah-modal')
     .getByRole('button', { name: pattern })
     .filter({ visible: true })
     .last()
@@ -218,7 +223,7 @@ export async function ready(p: Page, a: Adapter, url: string) {
   return false
 }
 export const successText =
-  /^\s*(?:恭喜[你您][，,！! ]*)?(?:视频|作品|文章|笔记|微博|动态|稿件|内容)?(?:发布成功|投稿成功|发送成功|提交成功|发表成功|已成功发布|已提交审核|发布成功，审核中)[！!。]?\s*$/
+  /^\s*(?:恭喜[你您][，,！! ]*)?(?:视频|作品|文章|笔记|微博|动态|稿件|内容)?(?:发布成功|投稿成功|发送成功|提交成功(?:，正在审核中(?:\.{3}|…)?)?|发表成功|已成功发布|已提交审核|发布成功，审核中)[！!。]?\s*$/
 async function platformTextVisible(p: Page, url: string, signal: RegExp) {
   const origin = new URL(url).origin + '/'
   for (const frame of p.frames()) {
@@ -300,7 +305,7 @@ export async function receipt(
     if (await challenge(p).isVisible()) throw new StepError('平台要求二次验证，提交结果待核实')
     const alert = visible(
       p,
-      '[role=alert], .el-message--error, .ant-message-error, .semi-toast-error, .byte-message-error, .toaster-v2-wrp.error, .toaster-v2-wrp.warning',
+      '[role=alert], .el-message--error, .ant-message-error, .semi-toast-error, .byte-message-error, .cheetah-message-error, .toaster-v2-wrp.error, .toaster-v2-wrp.warning',
     )
     if (await alert.isVisible()) {
       const text = (await alert.innerText()).trim()

@@ -7,6 +7,12 @@ description: 通过 Easy GEO 本机服务上传已有视频、图片或 Markdown
 
 用 Node.js 22.15+ 执行本技能目录下的 `scripts/geo.mjs`。命令示例均省略 `node "<技能目录>/scripts/geo.mjs"`。工作台和脚本共用本机服务，脚本自行读取令牌。不要把本机令牌、会话和验证码放进对话、稿件或日志。连接失败时检查本机 Easy GEO 是否启动。
 
+## 海外技术文章
+
+用 `platforms article tech global` 查询 DEV.to、GitHub、WordPress 和 Qiita。先用 `options article <平台ID>` 核对字段。连接授权在工作台「平台账号」完成，令牌不进对话、稿件或 MCP。只支持正文中的公开 HTTPS 图片。
+
+GitHub 需要确认仓库、分支和 `variants.github.articleSlug`，将新增 `docs/articles/<articleSlug>.md`，不覆盖已有文件。DEV.to 可设置 `variants.devto.canonicalUrl` 和最多 4 个标签，AI 辅助稿需披露，不能用来推广业务。Qiita 需要 1 至 5 个标签。WordPress 支持自托管站点和可选摘要。用 `check` 预检，未经授权不提交。核实回执时分开报告接收和公开可见。
+
 ## 使用已有文件
 
 1. 用 `platforms video` 等命令确认目标 ID 和账号状态。类型为 video 视频、photo 图文、article 文章、post 动态。用 `options video bilibili` 或其他目标查询必填字段、长度、选项和提交方式。由本人在工作台完成登录或二次验证。

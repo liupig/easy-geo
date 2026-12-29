@@ -69,7 +69,14 @@ export function articlePreview(body: string, platform?: Platform) {
             warnings.push(
               '第 ' + line + ' 行缺少本地图片「' + imagePath(src) + '」，请导入图片或所在文件夹',
             )
-          else if (!/^media:[\w-]{36}$/.test(src))
+          else if (
+            !/^media:[\w-]{36}$/.test(src) &&
+            !(
+              platform &&
+              ['devto', 'github', 'wordpress', 'qiita'].includes(platform) &&
+              src.startsWith('https://')
+            )
+          )
             warnings.push('第 ' + line + ' 行的外部图片尚未转存，请核对来源')
           dividers.push(plain.length)
           plain.push('〔图 ' + images.length + ' ' + child.content + '〕')
@@ -91,9 +98,11 @@ export function articlePreview(body: string, platform?: Platform) {
   const kind =
     !platform ||
     platform === 'wechat' ||
-    (images.length && !['csdn', 'juejin', 'cnblogs'].includes(platform))
+    platform === 'wordpress' ||
+    (images.length && !['csdn', 'juejin', 'cnblogs', 'devto', 'github', 'qiita'].includes(platform))
       ? 'html'
-      : ['csdn', 'juejin'].includes(platform) || (platform === 'cnblogs' && images.length)
+      : ['csdn', 'juejin', 'devto', 'qiita', 'github'].includes(platform) ||
+          (platform === 'cnblogs' && images.length)
         ? 'markdown'
         : 'text'
   if (kind === 'text' && tokens.some((t) => ['table_open', 'fence', 'heading_open'].includes(t.type)))

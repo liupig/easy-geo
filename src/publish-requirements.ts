@@ -40,9 +40,10 @@ export function regularRequirements(p: Platform, k: Kind): Requirements {
   }
   if (s.textLimit) limits.push('合并文案 ≤ ' + s.textLimit)
   if (s.maxVideoBytes) limits.push('视频 ≤ ' + s.maxVideoBytes / 1024 ** 3 + ' GB')
-  if (k === 'photo' || k === 'article') limits.push('本地单图 ≤ 20 MB')
+  if (k === 'photo' || (k === 'article' && s.provider !== 'articleApi')) limits.push('本地单图 ≤ 20 MB')
   if (s.cover === 'required') required.push('横版封面')
-  if (k === 'article') limits.push('Markdown 图片在原段落上传，缺图时停止')
+  if (k === 'article' && s.provider !== 'articleApi') limits.push('Markdown 图片在原段落上传，缺图时停止')
+  if (s.provider === 'articleApi') limits.push('保留 HTTPS 图片地址，遇到本地图片时停止')
   return { required, optional, limits, media: s.media, review: [...s.unmanaged] }
 }
 export function directRequirements(

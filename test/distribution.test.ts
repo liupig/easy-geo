@@ -96,12 +96,12 @@ async function editor(b: Browser, id: Platform, kind: Draft['kind'], content?: s
 test('one registry supplies groups, icons, kinds and editor capabilities', () => {
   // Dashboard links come from individual receipts, so no creator origin belongs in the bundle.
   const bundle = readFileSync('dist/app.js', 'utf8')
-  assert.equal(new Set(catalog.map((p) => p.id)).size, 29)
+  assert.equal(new Set(catalog.map((p) => p.id)).size, 33)
   assert.deepEqual(Object.keys(groups), ['video', 'community', 'media', 'tech'])
   for (const [region, expected] of [
-    [undefined, [6, 12, 8, 3]],
+    [undefined, [6, 12, 8, 7]],
     ['cn', [4, 4, 6, 3]],
-    ['global', [2, 8, 2, 0]],
+    ['global', [2, 8, 2, 4]],
   ] as const) {
     assert.deepEqual(
       (Object.keys(groups) as (keyof typeof groups)[]).map(
@@ -133,7 +133,7 @@ test('one registry supplies groups, icons, kinds and editor capabilities', () =>
     listPlatforms('video', 'media', 'cn').map((p) => p.id),
     ['baijiahao'],
   )
-  assert.equal(listPlatforms('article').length, 11)
+  assert.equal(listPlatforms('article').length, 15)
   assert.throws(() => specFor('wechat', 'video'), /不支持/)
 })
 
@@ -249,9 +249,13 @@ test('CLI filters the registry and previews the example without a job, and old s
   const base = await app.listen({ host: '127.0.0.1', port: 17495 })
   const cli = isolatedCli(home)
   assert.equal((await cli('platforms', 'article', 'media')).platforms.length, 6)
-  assert.equal((await cli('platforms', 'all', 'tech')).accounts.length, 3)
-  assert.equal((await cli('platforms', 'all', 'global')).accounts.length, 12)
-  assert.equal((await cli('platforms', 'all', 'all', 'global')).platforms.length, 12)
+  assert.equal((await cli('platforms', 'all', 'tech')).accounts.length, 7)
+  assert.equal((await cli('platforms', 'all', 'global')).accounts.length, 16)
+  assert.equal((await cli('platforms', 'all', 'all', 'global')).platforms.length, 16)
+  assert.deepEqual(
+    (await cli('platforms', 'article', 'tech', 'global')).platforms.map((p: { id: string }) => p.id),
+    ['devto', 'github', 'wordpress', 'qiita'],
+  )
   assert.equal((await cli('platforms', 'all', 'video', 'global')).accounts.length, 2)
   assert.equal(
     (await cli('check', 'examples/overseas-post.json')).captions.bluesky,
@@ -274,7 +278,7 @@ test('CLI filters the registry and previews the example without a job, and old s
     }),
   )
   await page.goto(base)
-  await page.getByText(/当前服务仅提供 10 \/ 29/).waitFor()
+  await page.getByText(/当前服务仅提供 10 \/ 33/).waitFor()
   await page.getByRole('button', { name: '平台账号', exact: true }).click()
   assert.equal(await page.locator('.manage').count(), 10)
   assert.equal(await page.getByText('微信视频号').count(), 0)
@@ -392,7 +396,7 @@ test(
     await page.getByText('没有符合条件的平台').waitFor()
     await click('清除筛选')
     assert.equal(await region.inputValue(), '')
-    assert.equal(await page.locator('.manage').count(), 29)
+    assert.equal(await page.locator('.manage').count(), 33)
     await page.getByRole('button', { name: /媒体资讯/ }).click()
     assert.equal(await page.locator('.manage').count(), 8)
     await region.selectOption('cn')

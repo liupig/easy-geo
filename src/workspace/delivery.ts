@@ -37,6 +37,24 @@ export function deliveryRoutes({ app, store, queue, draft, validate }: Context) 
     ) {
       await queue.sync(m.job, p)
     } else if (
+      site(p).provider === 'articleApi' &&
+      m.workId &&
+      m.url &&
+      ['accepted', 'unknown'].includes(m.state)
+    ) {
+      const account = ledger.bound(m.job, p)
+      const visible = await queue.articles
+        .inspect(p, account.session, m.payload, m.workId, m.url)
+        .catch(() => false)
+      if (ledger.get(id).version !== m.version) throw new Problem('记录已更新，请刷新', 409)
+      if (visible) {
+        atomic(db, () => {
+          db.prepare("UPDATE delivery_meta SET visibility='public' WHERE id=?").run(id)
+          if (m.state === 'unknown') store.mark(m.job, p, 'accepted', '已核实文章正文和编号')
+          ledger.event(id, 'platform', '免登录核对作品链接、编号和正文成功')
+        })
+      } else ledger.event(id, 'platform', '公开正文与投稿尚未核对一致，请在平台确认')
+    } else if (
       candidate &&
       queue.driver.inspect &&
       m.mode !== 'draft' &&
@@ -82,7 +100,14 @@ export function deliveryRoutes({ app, store, queue, draft, validate }: Context) 
     )
     return {
       summary,
-      ids: ids.filter((m) => m.remoteId || checkLink(m.platform, m.workId, m.url)).map((i) => i.id),
+      ids: ids
+        .filter(
+          (m) =>
+            m.remoteId ||
+            (site(m.platform).provider === 'articleApi' && m.workId && m.url) ||
+            checkLink(m.platform, m.workId, m.url),
+        )
+        .map((i) => i.id),
     }
   }
   app.get('/api/delivery-audit', audit)

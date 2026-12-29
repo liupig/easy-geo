@@ -19,7 +19,9 @@ import { bufferAdapter } from '../src/platforms/index.ts'
 import { launch } from '../src/browser.ts'
 
 const token = 'fake-buffer-key-never-written'
-const targets = listPlatforms(undefined, undefined, 'global').map((p) => p.id)
+const targets = listPlatforms(undefined, undefined, 'global')
+  .filter((p) => p.provider === 'buffer')
+  .map((p) => p.id)
 const settings = {
   youtubeType: '普通视频',
   youtubeCategory: '教育',
@@ -398,7 +400,7 @@ test(
     assert.equal(await p.locator('.directory .platform-group').count(), 4)
     assert.equal(await p.locator('#about-buffer').count(), 0)
     await p.getByLabel('筛选地区').selectOption('global')
-    assert.equal(await p.locator('.manage').count(), 12)
+    assert.equal(await p.locator('.manage').count(), 16)
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     await p
       .locator('.manage')
