@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Copy, ExternalLink, ShieldCheck } from 'lucide-react'
+import { ExternalLink, ShieldCheck } from 'lucide-react'
 import { DriveArtwork } from './DriveArtwork.tsx'
 import { api } from './api.ts'
 import { approve } from './Flow.tsx'
@@ -14,7 +14,8 @@ type Directory = {
   attemptId?: string
   pendingUntil?: number
   temporaryClient?: boolean
-  redirect: string
+  callbackMode?: string
+  windowOpen?: boolean
   id?: string
   paths?: string[]
   scope?: string
@@ -47,13 +48,8 @@ export function BaiduOAuth({
   const task = useTask()
   const appKey = useRef<HTMLInputElement>(null)
   const secret = useRef<HTMLInputElement>(null)
-  const [link, setLink] = useState<{ url: string; attemptId?: string }>()
-  const [copied, setCopied] = useState(false)
   const [edit, setEdit] = useState(false)
   const [managing, setManaging] = useState(manage)
-  useEffect(() => {
-    if (!data?.pending) setLink(undefined)
-  }, [data?.pending])
   if (!data)
     return directory.error ? (
       <p role="alert">当前服务不支持目录授权，请重启新版 Easy GEO。其他网盘入口仍可使用。</p>
@@ -62,33 +58,12 @@ export function BaiduOAuth({
     )
   const setup = !data.configured || edit
   const disabled = busy || task.busy
-  const url = link && link.attemptId === data.attemptId ? link.url : undefined
-  const callbackSettings = (
-    <>
-      <p>复制下方完整地址，打开百度应用的「应用详情 → 安全设置」，添加到「OAuth 授权回调地址」。</p>
-      <div className="ws-row bd-callback">
-        <code>{data.redirect}</code>
-        <button
-          disabled={disabled}
-          onClick={() =>
-            void task.run(async () => {
-              await navigator.clipboard.writeText(data.redirect)
-              setCopied(true)
-            })
-          }
-        >
-          <Copy size={14} />
-          {copied ? '已复制' : '复制回调地址'}
-        </button>
-      </div>
-      <div className="ws-between bd-console">
-        <small>保留已有地址，用英文逗号分隔。末尾不加斜杠，修改后可能需要一小时生效。</small>
-        <a href="https://pan.baidu.com/union/console/applist" target="_blank" rel="noreferrer">
-          打开百度应用控制台 ↗
-        </a>
-      </div>
-    </>
-  )
+  if (data.callbackMode !== 'baidu-default')
+    return (
+      <p role="alert">
+        当前服务仍使用旧版百度回调，请重启新版 Easy GEO 后再登录。原有应用目录和分享链接仍可使用。
+      </p>
+    )
   function login(resume = false) {
     void task.run(async () => {
       const client =
@@ -98,16 +73,10 @@ export function BaiduOAuth({
       if (client && (!client.appKey || !client.secretKey))
         throw Error('请填写应用的 AppKey 和 SecretKey。')
       if (secret.current) secret.current.value = ''
-      const result = await api<{ url: string; attemptId?: string }>('baidu/oauth', 'POST', {
-        confirm: true,
-        client,
-        resume: resume || !client,
-      })
-      setLink(result)
+      await api('baidu/oauth', 'POST', { confirm: true, client, resume, desktop: true })
       setEdit(false)
       setManaging(false)
       reset()
-      window.open(result.url, '_blank', 'noopener,noreferrer')
       await reload()
     })
   }
@@ -117,7 +86,6 @@ export function BaiduOAuth({
         return
       await api('baidu/oauth', 'DELETE')
       reset()
-      setLink(undefined)
       setEdit(false)
       await reload()
     })
@@ -139,8 +107,8 @@ export function BaiduOAuth({
           {!data.connected && (
             <p>
               {data.pending
-                ? '在百度页面登录并确认目录，完成后这里会自动显示文件。'
-                : '登录时可以只选素材文件夹，也可以授权全盘。之后就能直接选取视频和图片。'}
+                ? '请在新打开的百度窗口里扫码、选择目录并确认。成功后，窗口会关闭，文件会自动显示。'
+                : '使用百度默认回调，无需填写回调地址。在独立窗口里登录后，可以只授权需要的文件夹。'}
             </p>
           )}
         </div>
@@ -178,7 +146,7 @@ export function BaiduOAuth({
         <div className="ws-stack bd-auth-wait">
           {!data.exchanging && (
             <small role="status">
-              尚未收到百度回调。请在这台电脑上使用最新打开的百度页面。
+              {data.windowOpen ? '百度授权窗口已打开。' : '授权尚未完成，可从这里继续。'}
               {data.pendingUntil && (
                 <>
                   本次登录有效至{' '}
@@ -190,16 +158,12 @@ export function BaiduOAuth({
           <div className="ws-row">
             {data.exchanging ? (
               <small role="status">正在保存授权…</small>
-            ) : url ? (
-              <a className="bd-resume" href={url} target="_blank" rel="noreferrer">
-                继续百度授权 ↗
-              </a>
-            ) : (
+            ) : !data.windowOpen ? (
               <button className="ws-cta" disabled={disabled} onClick={() => login(true)}>
                 <ExternalLink size={15} />
                 继续百度授权
               </button>
-            )}
+            ) : null}
             <button disabled={disabled} onClick={reload}>
               检查授权状态
             </button>
@@ -208,7 +172,6 @@ export function BaiduOAuth({
               onClick={() =>
                 void task.run(async () => {
                   await api('baidu/oauth/cancel', 'POST', { confirm: true })
-                  setLink(undefined)
                   await reload()
                 })
               }
@@ -222,13 +185,14 @@ export function BaiduOAuth({
           <>
             {setup && (
               <div className="ws-stack bd-setup">
-                <h4>
-                  <span>1</span>设置授权回调地址
-                </h4>
-                {callbackSettings}
-                <h4>
-                  <span>2</span>填写应用凭证
-                </h4>
+                <h4>配置百度网盘应用</h4>
+                <p>
+                  使用未设置自定义回调地址的
+                  <a href="https://pan.baidu.com/union/console/applist" target="_blank" rel="noreferrer">
+                    百度网盘开放平台应用 ↗
+                  </a>
+                  ，只需填写以下两项。
+                </p>
                 <div className="ws-row bd-keys">
                   <label>
                     AppKey
@@ -278,21 +242,6 @@ export function BaiduOAuth({
           </>
         )
       )}
-      {!data.exchanging &&
-        (!data.connected || data.pending || managing || data.error) &&
-        (!setup || data.pending) && (
-          <details
-            className="bd-auth-help"
-            key={data.pending ? 'pending' : data.error}
-            open={data.pending || !!data.error}
-          >
-            <summary>确认后停在百度页面？检查回调地址（20030）</summary>
-            <div className="bd-setup ws-stack">
-              {callbackSettings}
-              <small>回调地址生效后，从 Easy GEO 重新打开授权页。无需改选全盘或更换应用密钥。</small>
-            </div>
-          </details>
-        )}
       {task.notice}
     </div>
   )

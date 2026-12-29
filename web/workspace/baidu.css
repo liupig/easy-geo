@@ -553,66 +553,6 @@
   align-items: center;
   gap: 9px;
 }
-.bd-setup h4 span {
-  display: grid;
-  place-items: center;
-  font-weight: 600;
-  color: var(--strong);
-  background: #eaf3ff;
-  width: 23px;
-  height: 23px;
-  font-size: 13px;
-  border-radius: 50%;
-}
-.bd-setup h4:not(:first-child) {
-  margin-top: 12px;
-}
-.bd-setup .bd-callback {
-  background: var(--field);
-  border: 1px solid #e4e8f0;
-  border-radius: 11px;
-  padding: 7px 8px 7px 14px;
-  justify-content: space-between;
-  gap: 8px;
-}
-.bd-callback code {
-  font-size: 13px;
-  color: #455978;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
-.bd-console small {
-  flex: 1 1 280px;
-  line-height: 1.6;
-}
-.bd-console a {
-  flex-shrink: 0;
-}
-.bd-auth-help {
-  border-top: 1px solid #e4e8f0;
-  padding-top: 14px;
-  font-size: 13px;
-}
-.bd-auth-help summary {
-  color: var(--accent);
-  cursor: pointer;
-}
-.bd-auth-help[open] summary {
-  margin-bottom: 10px;
-}
-.ws .bd-auth-wait .bd-resume {
-  padding: 11px 18px;
-  background: var(--accent);
-  color: white;
-  border-radius: 12px;
-  font-weight: 550;
-  text-decoration: none;
-}
-.bd-callback button {
-  font-size: 12px;
-  padding: 6px 10px;
-  border-radius: 8px;
-}
 .bd-keys label {
   flex: 1 1 190px;
   font-weight: 550;
@@ -963,9 +903,6 @@
   }
   .bd-oauth .ws-cta {
     width: 100%;
-  }
-  .bd-setup .bd-callback code {
-    font-size: 11px;
   }
   .bd-content .bd-keys > label {
     flex-basis: 100%;

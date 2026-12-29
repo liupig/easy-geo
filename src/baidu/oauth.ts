@@ -6,9 +6,9 @@ import { seal } from '../session.ts'
 import type { Context } from '../workspace/context.ts'
 import { Problem } from '../workspace/errors.ts'
 import { pageSize, validName, type Listing } from './files.ts'
-import { baiduConsentMessage } from './consent.ts'
+import { baiduReturn } from './consent.ts'
+import { directoryWindow } from './login-window.ts'
 
-const callback = '/baidu/oauth/callback'
 const prefix = 'easy-geo/baidu-directory/v1:'
 const key = z
   .string()
@@ -33,8 +33,13 @@ const saved = credentials.extend({
 })
 type Grant = z.infer<typeof saved>
 type Client = z.infer<typeof client>
-type Pending = { id: string; state: string; client: Client; deadline: number }
-export type DirectoryOptions = { request?: typeof fetch; now?: () => number; client?: Client }
+type Pending = { id: string; state: string; client: Client; deadline: number; window?: AbortController }
+export type DirectoryOptions = {
+  request?: typeof fetch
+  now?: () => number
+  client?: Client
+  openConsent?: typeof directoryWindow
+}
 const expired = () => new Problem('目录授权已失效，请重新登录百度并选择目录。', 401)
 const changed = () => new Problem('目录授权已更改，请刷新后重试。', 409)
 const denied = () => new Problem('该目录未获授权，请在「目录授权」中重新选择范围。', 403)
@@ -44,9 +49,7 @@ function authFailure(errno: unknown) {
   const code = typeof errno === 'number' ? String(errno) : errno
   switch (code) {
     case '20030':
-      return new Problem(
-        '百度提示回调地址不匹配（20030）。请核对应用安全设置中的完整地址，修改后可能需要一小时生效。',
-      )
+      return new Problem('百度提示回调地址不匹配（20030）。请确认这款应用未配置自定义回调地址。')
     case '20031':
       return new Problem('应用没有请求的网盘权限（20031）。请在百度网盘开放平台核对应用权限。')
     case '20038':
@@ -66,16 +69,6 @@ function authFailure(errno: unknown) {
     default:
       return undefined
   }
-}
-
-// The callback is opened in a different browser tab. Never echo callback parameters there.
-function callbackError(message: string) {
-  const safe = message.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-  return `<!doctype html>
-    <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>百度网盘授权未完成 · Easy GEO</title><link rel="stylesheet" href="/app.css"></head>
-    <body class="bd-return"><main class="ws"><h1>百度网盘授权未完成</h1><p>${safe}</p>
-    <a href="/#accounts/baidu">返回网盘授权</a></main></body></html>`
 }
 
 export function inside(paths: string[], path: string) {
@@ -107,11 +100,11 @@ export function directoryView(paths: string[], path: string, page: number): List
   }
 }
 
-export function directoryAuth({ app, store }: Context, port: number, options: DirectoryOptions) {
+export function directoryAuth({ app, store }: Context, _port: number, options: DirectoryOptions) {
   const now = options.now ?? Date.now
   const request = options.request ?? fetch
   const file = join(store.dir, 'baidu-directory.sealed')
-  const redirect = 'http://127.0.0.1:' + port + callback
+  let loginTimeout: NodeJS.Timeout | undefined
   const configured = client.safeParse(
     options.client ?? {
       appKey: process.env.EASY_GEO_BAIDU_APP_KEY,
@@ -241,22 +234,77 @@ export function directoryAuth({ app, store }: Context, port: number, options: Di
       warning = '本机无法解密已保存的目录授权，请重新连接。'
     }
   })
+  function clearPending() {
+    const last = pending
+    pending = undefined
+    last?.window?.abort()
+    clearTimeout(loginTimeout)
+  }
+
+  function checkExpiry() {
+    if (pending && now() >= pending.deadline) {
+      clearPending()
+      error = '本次登录已超时，请重新发起授权。'
+    }
+  }
+
+  async function complete(address: string) {
+    checkExpiry()
+    const result = baiduReturn(address)
+    if (!pending || !result || pending.state !== result.state)
+      throw new Problem('百度返回地址无效，或与当前登录不匹配。请使用最新的授权窗口。', 403)
+    const attempt = pending
+    clearPending()
+    exchanging = attempt
+    try {
+      const next = await exchange(attempt.client, result)
+      await save(next, () => exchanging === attempt)
+      error = ''
+      return { connected: true }
+    } catch (e) {
+      const problem = e instanceof Problem ? e : invalid()
+      if (exchanging === attempt) error = problem.message
+      throw problem
+    } finally {
+      if (exchanging === attempt) exchanging = undefined
+    }
+  }
+
+  function openWindow(attempt: Pending, url: string) {
+    if (attempt.window) return
+    const controller = new AbortController()
+    attempt.window = controller
+    const active = () => pending === attempt && attempt.window === controller
+    const notice = (message: string) => {
+      if (active()) error = message
+    }
+    void (options.openConsent ?? directoryWindow)(url, controller.signal, notice)
+      .then(async (address) => {
+        if (active()) await complete(address)
+      })
+      .catch((e) =>
+        notice(e instanceof Problem ? e.message : '无法打开独立授权窗口，请检查 Chrome 或 Edge。'),
+      )
+      .finally(() => {
+        if (active()) attempt.window = undefined
+      })
+  }
+
   app.addHook('onClose', async () => {
     closed = true
     setup = undefined
     clearTimeout(timer)
-    pending = exchanging = undefined
+    clearPending()
+    exchanging = undefined
   })
   app.get('/api/baidu/oauth', async () => {
-    if (pending && now() >= pending.deadline) {
-      pending = undefined
-      error = '本次登录已超时，请重新发起授权。'
-    }
+    checkExpiry()
     return {
       configured: !!(configured || grant || setup),
       temporaryClient: !!setup,
       exchanging: !!exchanging,
-      redirect,
+      callbackMode: 'baidu-default',
+      windowOpen: !!pending?.window,
       connected: !!grant && !revoked,
       pending: !!(pending || exchanging),
       ...(pending && { attemptId: pending.id, pendingUntil: pending.deadline }),
@@ -277,88 +325,60 @@ export function directoryAuth({ app, store }: Context, port: number, options: Di
         confirm: z.literal(true),
         client: client.optional(),
         resume: z.boolean().optional(),
+        desktop: z.boolean().optional(),
       })
       .parse(req.body)
     if (exchanging) throw new Problem('正在完成授权，请稍候。', 409)
-    const resume = !input.client && pending && pending.deadline > now() ? pending : undefined
+    checkExpiry()
+    const resume = !input.client ? pending : undefined
     const keys = resume?.client ?? input.client ?? setup ?? configured ?? grant?.client
     if (!keys) throw new Problem('请先配置百度网盘应用的 AppKey 和 SecretKey。')
     if (input.client && !grant && !configured) setup = input.client
-    const state = resume?.state ?? randomBytes(32).toString('hex')
-    pending = resume ?? { id: randomUUID(), state, client: keys, deadline: now() + 10 * 60000 }
-    error = ''
+    if (!resume) {
+      clearPending()
+      pending = {
+        id: randomUUID(),
+        state: randomBytes(32).toString('hex'),
+        client: keys,
+        deadline: now() + 600000,
+      }
+      loginTimeout = setTimeout(checkExpiry, 600000)
+      loginTimeout.unref()
+    }
+    const attempt = pending!
     const url = new URL('https://pan.baidu.com/union/oauth/authorize')
+    // No registered callback: Baidu chooses the HTTPS return address. The same
+    // address, learned from the completed navigation, is used in code2token.
     url.search = new URLSearchParams({
       client_id: keys.appKey,
-      redirect_uri: redirect,
-      state,
+      state: attempt.state,
       show_dir: '1',
     }).toString()
-    return { url: url.href, attemptId: pending.id }
+    if (!attempt.window) error = ''
+    if (input.desktop) {
+      openWindow(attempt, url.href)
+      return { attemptId: attempt.id }
+    }
+    return { url: url.href, attemptId: attempt.id }
+  })
+  app.post('/api/baidu/oauth/finish', async (req) => {
+    const { address } = z
+      .strictObject({ confirm: z.literal(true), address: z.string().max(16384) })
+      .parse(req.body)
+    return complete(address)
   })
   app.post('/api/baidu/oauth/cancel', async (req) => {
     z.strictObject({ confirm: z.literal(true) }).parse(req.body)
-    pending = exchanging = undefined
+    clearPending()
+    exchanging = undefined
     error = ''
     return { pending: false }
-  })
-  app.get(callback, async (req, rep) => {
-    rep.header('Referrer-Policy', 'no-referrer')
-    const { state, code, errno } = req.query as Record<string, unknown>
-    // The redirect URI can already carry state when the consent page appends it again.
-    // Accept only the exact expected value in both positions. Never accept mixed states.
-    const states = Array.isArray(state) ? state : [state]
-    if (
-      !pending ||
-      !states.length ||
-      states.length > 2 ||
-      states.some((value) => value !== pending?.state) ||
-      now() >= pending.deadline
-    ) {
-      const message =
-        pending && now() < pending.deadline
-          ? '此页面来自另一次登录。请使用 Easy GEO 中的「继续百度授权」，当前请求仍然有效。'
-          : '此登录已过期或已结束。请返回 Easy GEO 检查连接，未连接时请重新登录。'
-      return rep.code(403).type('text/html; charset=utf-8').send(callbackError(message))
-    }
-    const attempt = pending
-    pending = undefined
-    exchanging = attempt
-    try {
-      if (errno !== undefined && errno !== '0') {
-        const number = typeof errno === 'string' && /^-?\d{1,8}$/.test(errno) ? Number(errno) : undefined
-        throw authFailure(errno) ?? new Problem(baiduConsentMessage(number === 0 ? undefined : number))
-      }
-      if (typeof code !== 'string' || !code || code.length > 8192)
-        throw new Problem('未收到有效的百度授权码。请重新登录并确认授权。')
-      const next = await exchange(attempt.client, { code, state: attempt.state, redirect_uri: redirect })
-      await save(next, () => exchanging === attempt)
-      error = ''
-      return rep.redirect('/baidu/oauth/complete')
-    } catch (e) {
-      const problem = e instanceof Problem ? e : invalid()
-      if (exchanging === attempt) error = problem.message
-      return rep
-        .code(problem.statusCode)
-        .type('text/html; charset=utf-8')
-        .send(callbackError(problem.message))
-    } finally {
-      if (exchanging === attempt) exchanging = undefined
-    }
-  })
-  app.get('/baidu/oauth/complete', async (_, rep) => {
-    if (!grant || revoked) return rep.redirect('/#accounts')
-    return rep.type('text/html; charset=utf-8').send(`<!doctype html>
-      <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-      <title>百度网盘已连接 · Easy GEO</title><link rel="stylesheet" href="/app.css"></head>
-      <body class="bd-return"><main class="ws"><div class="bd-tick" aria-hidden="true">✓</div>
-      <h1>百度网盘已连接</h1><p>原页面会自动更新。你可以关闭此页，或返回 Easy GEO 选择素材。</p>
-      <a href="/#accounts">返回平台账号</a></main></body></html>`)
   })
   app.delete('/api/baidu/oauth', async () => {
     rmSync(file, { force: true })
     clearTimeout(timer)
-    setup = grant = pending = exchanging = undefined
+    clearPending()
+    setup = grant = exchanging = undefined
     warning = error = ''
     revoked = false
     return { connected: false }

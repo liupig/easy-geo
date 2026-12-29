@@ -9,7 +9,8 @@ import { blank } from '../src/shared.ts'
 import { launch } from '../src/browser.ts'
 import { parseDriveJson } from '../src/baidu/cli.ts'
 import { openWriter } from '../src/baidu/open-upload.ts'
-import { baiduConsentMessage, checkCallback } from '../src/baidu/consent.ts'
+import { baiduConsentMessage } from '../src/baidu/consent.ts'
+import { directoryWindow } from '../src/baidu/login-window.ts'
 import type { BaiduOptions } from '../src/baidu/routes.ts'
 import { folderInput } from '../web/workspace/BaiduFolders.tsx'
 
@@ -104,23 +105,37 @@ const issued = (n: number, paths: string[] = ['/拍摄/本周', '/拍摄/下周'
   scope: 'nd_open_read,nd_open_write',
   authorized_paths: paths,
 })
+const baiduDefault = 'https://pan.baidu.com/union/oauth/authSuccess'
+function finish(s: ReturnType<typeof fixture>, address: string) {
+  return s.app.inject({
+    method: 'POST',
+    url: '/api/baidu/oauth/finish',
+    headers: {
+      host: '127.0.0.1:' + s.port,
+      authorization: 'Bearer ' + readFileSync(join(s.dir, 'api-token'), 'utf8').trim(),
+    },
+    payload: { confirm: true, address },
+  })
+}
+function completedUrl(start: string, code = 'private-code') {
+  const u = new URL(start)
+  assert.equal(u.searchParams.has('redirect_uri'), false)
+  const dest = new URL(baiduDefault)
+  dest.searchParams.set('code', code)
+  dest.searchParams.set('state', u.searchParams.get('state')!)
+  return dest.href
+}
 async function loginDirectory(s: ReturnType<typeof fixture>) {
   const start = await s.request('baidu/oauth', { client, confirm: true })
   const url = new URL(start.url)
-  const redirect = 'http://127.0.0.1:' + s.port + '/baidu/oauth/callback'
   assert.equal(url.origin + url.pathname, 'https://pan.baidu.com/union/oauth/authorize')
   assert.equal(url.searchParams.get('show_dir'), '1')
-  assert.equal(url.searchParams.get('redirect_uri'), redirect)
+  assert.equal(url.searchParams.has('redirect_uri'), false)
   assert.equal(url.searchParams.get('client_id'), client.appKey)
   assert.ok(!url.href.includes(client.secretKey))
   const state = url.searchParams.get('state')!
   assert.match(state, /^[0-9a-f]{64}$/)
-  const callback = (value = state) =>
-    s.app.inject({
-      method: 'GET',
-      url: '/baidu/oauth/callback?code=private-code&state=' + value,
-      headers: { host: '127.0.0.1:' + s.port },
-    })
+  const callback = (value = state) => finish(s, baiduDefault + '?code=private-code&state=' + value)
   assert.equal((await callback('wrong')).statusCode, 403)
   return callback
 }
@@ -138,7 +153,7 @@ test('目录授权只使用一次回调，按授权子树导航和写入，隔�
         const body = JSON.parse(String(init?.body))
         assert.equal(body.client_secret, client.secretKey)
         assert.equal(body.code, 'private-code')
-        assert.equal(body.redirect_uri, 'http://127.0.0.1:17749/baidu/oauth/callback')
+        assert.equal(body.redirect_uri, baiduDefault)
         return Response.json(issued(1))
       }
       assert.equal(url.searchParams.get('access_token'), 'private-access-1')
@@ -163,7 +178,7 @@ test('目录授权只使用一次回调，按授权子树导航和写入，隔�
   })
   const { request, dir, commands } = s
   const callback = await loginDirectory(s)
-  assert.equal((await callback()).statusCode, 302)
+  assert.equal((await callback()).statusCode, 200)
   assert.equal((await callback()).statusCode, 403)
   assert.equal(exchanges, 1)
   const status = await request('baidu/oauth')
@@ -194,7 +209,7 @@ test('目录授权只使用一次回调，按授权子树导航和写入，隔�
   await request('baidu/upload', { ...write, id: m.id, folder: '拍摄/下周' })
   assert.deepEqual(paths, ['/拍摄/本周', '/拍摄/本周/新建', '/拍摄/下周/' + image.name])
   // A tab with auto-backup enabled must never write under a later login, even for the same path.
-  assert.equal((await (await loginDirectory(s))()).statusCode, 302)
+  assert.equal((await (await loginDirectory(s))()).statusCode, 200)
   assert.notEqual((await request('baidu/oauth')).id, status.id)
   await request('baidu/upload', { ...write, id: m.id, folder: '拍摄/下周', grantId: status.id }, 409)
   await request('baidu/list', { source: 'oauth', path: '/拍摄/本周', grantId: status.id }, 409)
@@ -231,7 +246,7 @@ test('全盘授权并发续期只换一次，重启后使用新凭证，失效�
     },
   }
   const s = fixture(t, opts)
-  assert.equal((await (await loginDirectory(s))()).statusCode, 302)
+  assert.equal((await (await loginDirectory(s))()).statusCode, 200)
   const list = () => s.request('baidu/list', { source: 'oauth' })
   await list()
   assert.equal(count, 0)
@@ -299,73 +314,62 @@ test('刷新后可继续百度登录，过期后重新签发链接，授权前�
   assert.equal((await s.request('baidu/oauth')).configured, false)
 })
 
-test('百度旧页面不能覆盖当前授权，回调显示可恢复的错误且不泄露参数', async (t) => {
+test('百度默认回调只接受登录对应的安全地址，换码失败可重试', async (t) => {
   let exchanges = 0
   const s = fixture(t, {
-    request: async () => Response.json(++exchanges === 1 ? { errno: 20036 } : issued(1)),
+    request: async (_, opts) => {
+      const value = JSON.parse(String(opts?.body))
+      assert.equal(value.redirect_uri, baiduDefault)
+      return Response.json(++exchanges === 1 ? { errno: 20030 } : issued(1))
+    },
   })
   const start = () => s.request('baidu/oauth', { client, confirm: true })
-  const callback = async (attempt: { url: string }, query: string) => {
-    const state = new URL(attempt.url).searchParams.get('state')!
-    const response = await s.app.inject({
-      method: 'GET',
-      url: '/baidu/oauth/callback?state=' + state + '&' + query,
-      headers: { host: '127.0.0.1:' + s.port },
-    })
-    assert.ok(!response.body.includes(state))
-    assert.doesNotMatch(response.body, /private-|<script>/)
-    assert.equal(response.headers['referrer-policy'], 'no-referrer')
-    return response
-  }
   const old = await start()
   await s.request('baidu/oauth/cancel', { confirm: true })
   const current = await start()
-  const stale = await callback(old, 'code=private-stale')
-  assert.equal(stale.statusCode, 403)
-  assert.match(stale.body, /继续百度授权/)
-  assert.match(stale.body, /#accounts\/baidu/)
-  assert.equal((await s.request('baidu/oauth')).attemptId, current.attemptId)
-  const fail = await callback(current, 'errno=20030&errmsg=%3Cscript%3Eprivate-error')
-  assert.equal(fail.statusCode, 400)
-  assert.match(fail.body, /回调地址不匹配/)
-  const failed = await s.request('baidu/oauth')
-  assert.match(failed.error, /20030/)
-  assert.equal(failed.pending, false)
+  const good = completedUrl(current.url)
+  for (const address of [
+    completedUrl(old.url),
+    good.replace('pan.baidu.com', 'pan.baidu.com.invalid'),
+    good.replace('https:', 'http:'),
+    good.replace('pan.baidu.com', '127.0.0.1'),
+    good.replace('authSuccess', 'authorize'),
+    good + '&state=wrong',
+    good + '&code=private-other',
+    good + '#fragment',
+  ]) {
+    const res = await finish(s, address)
+    assert.equal(res.statusCode, 403)
+    assert.doesNotMatch(res.body, /private-|state=/)
+    assert.equal((await s.request('baidu/oauth')).attemptId, current.attemptId)
+  }
   assert.equal(exchanges, 0)
-  assert.equal((await callback(await start(), 'code=private-bad')).statusCode, 401)
-  assert.match((await s.request('baidu/oauth')).error, /20036/)
-  const success = await callback(await start(), 'errno=0&code=private-correct')
-  assert.equal(success.statusCode, 302)
+  const failed = await finish(s, good)
+  assert.equal(failed.statusCode, 400)
+  assert.match(failed.body, /20030/)
+  assert.doesNotMatch(failed.body, /private-|state=/)
+  assert.equal((await s.request('baidu/oauth')).pending, false)
+  assert.equal((await finish(s, completedUrl((await start()).url))).statusCode, 200)
   assert.equal((await s.request('baidu/oauth')).connected, true)
-  assert.equal(exchanges, 2)
 })
 
-test('百度授权诊断只显示错误分类，回调拒绝混入不匹配的登录标识', async (t) => {
-  const s = fixture(t, { request: async () => Response.json(issued(1)) })
+test('默认回调原样使用百度返回的 HTTPS 地址，拒绝混入不同的登录标识', async (t) => {
+  const expected = 'https://openapi.baidu.com/oauth/2.0/login_success'
+  const s = fixture(t, {
+    request: async (_, opts) => {
+      assert.equal(JSON.parse(String(opts?.body)).redirect_uri, expected)
+      return Response.json(issued(1))
+    },
+  })
   const attempt = await s.request('baidu/oauth', { confirm: true, client })
-  const url = new URL(attempt.url)
-  const state = url.searchParams.get('state')!
-  const callback = new URL(url.searchParams.get('redirect_uri')!)
-  const send = () =>
-    s.app.inject({
-      url: callback.pathname + callback.search,
-      headers: { host: callback.host },
-    })
+  const address = completedUrl(attempt.url).replace(baiduDefault, expected)
+  const state = new URL(attempt.url).searchParams.get('state')
   assert.match(baiduConsentMessage(10201), /文件夹/)
   assert.match(baiduConsentMessage(20030), /回调地址/)
   assert.doesNotMatch(baiduConsentMessage('private-error'), /private/)
-  callback.searchParams.set('code', 'private-code')
-  assert.match(checkCallback(callback, state), /未携带登录标识/)
-  assert.equal((await send()).statusCode, 403)
-  callback.searchParams.set('state', state)
-  callback.searchParams.append('state', 'wrong')
-  assert.match(checkCallback(callback, state), /不匹配/)
-  assert.equal((await send()).statusCode, 403)
-  callback.searchParams.set('state', state)
-  callback.searchParams.append('state', state)
-  assert.match(checkCallback(callback, state), /重复/)
-  assert.equal((await send()).statusCode, 302)
-  assert.equal((await send()).statusCode, 403)
+  assert.equal((await finish(s, address + '&state=bad')).statusCode, 403)
+  assert.equal((await finish(s, address + '&state=' + state)).statusCode, 200)
+  assert.equal((await finish(s, address)).statusCode, 403)
 })
 
 test('取消和超时的回调失效，未返回范围时授权失败，保留原连接', async (t) => {
@@ -376,7 +380,7 @@ test('取消和超时的回调失效，未返回范围时授权失败，保留�
     request: async () => Response.json(issued(++count, count === 1 ? ['/相册'] : [])),
   })
   const first = await loginDirectory(s)
-  assert.equal((await first()).statusCode, 302)
+  assert.equal((await first()).statusCode, 200)
   const later = await loginDirectory(s)
   time += 600001
   assert.equal((await later()).statusCode, 403)
@@ -389,45 +393,82 @@ test('取消和超时的回调失效，未返回范围时授权失败，保留�
   assert.deepEqual((await s.request('baidu/oauth')).paths, ['/相册'])
 })
 
-test('从旧回调返回当前网盘登录，恢复同一请求并自动显示目录', async (t) => {
-  const s = fixture(t, { request: async () => Response.json(issued(1, ['/素材'])) }, 17768)
+test('独立授权窗口从百度 HTTPS 返回页接收结果，不访问本机回调或显示授权码', async (t) => {
+  const browser = await launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  t.mock.method(browser, 'newPage', async () => page)
+  let submitted = false
+  await page.route('**/*', async (route) => {
+    const u = new URL(route.request().url())
+    if (u.origin === 'https://pan.baidu.com' && u.pathname === '/union/oauth/authorize') {
+      assert.equal(u.searchParams.has('redirect_uri'), false)
+      submitted = true
+      return route.fulfill({ status: 302, headers: { location: completedUrl(u.href) } })
+    }
+    if (u.origin + u.pathname === baiduDefault)
+      return route.fulfill({ contentType: 'text/html', body: '<h1>授权成功</h1>' })
+    return route.abort()
+  })
+  const s = fixture(t, {
+    openConsent: (url, signal, notice) => directoryWindow(url, signal, notice, async () => browser),
+    request: async (_, opts) => {
+      const body = JSON.parse(String(opts?.body))
+      assert.equal(body.code, 'private-code')
+      assert.equal(body.redirect_uri, baiduDefault)
+      return Response.json(issued(1, ['/素材']))
+    },
+  })
+  const start = await s.request('baidu/oauth', { client, confirm: true, desktop: true })
+  assert.equal(start.url, undefined)
+  for (let i = 0; i < 150; i++) {
+    const result = await s.request('baidu/oauth')
+    assert.doesNotMatch(JSON.stringify(result), /private-|[?&]code=/)
+    if (!result.pending) break
+    await new Promise((r) => setTimeout(r, 80))
+  }
+  assert.equal(submitted, true)
+  const result = await s.request('baidu/oauth')
+  assert.equal(result.callbackMode, 'baidu-default')
+  assert.equal(result.connected, true)
+  assert.equal(result.saved, true)
+  assert.equal(result.windowOpen, false)
+  assert.deepEqual(result.paths, ['/素材'])
+})
+
+test('使用百度默认回调，关闭独立窗口后可继续登录并自动显示目录', async (t) => {
+  let opened = 0
+  let previous = ''
+  const s = fixture(
+    t,
+    {
+      request: async () => Response.json(issued(1, ['/素材'])),
+      openConsent: async (url, _signal, notice) => {
+        if (++opened === 1) {
+          previous = url
+          notice(baiduConsentMessage(20030))
+          throw new Error('closed')
+        }
+        assert.equal(url, previous)
+        return completedUrl(url)
+      },
+    },
+    17768,
+  )
   const base = await s.app.listen({ host: '127.0.0.1', port: s.port })
-  const start = async () => new URL((await s.request('baidu/oauth', { client, confirm: true })).url)
-  const old = await start()
-  await s.request('baidu/oauth/cancel', { confirm: true })
-  const current = await start()
   const browser = await launch()
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
-  page.setDefaultTimeout(10000)
-  let resumed = false
-  await page.context().route('https://pan.baidu.com/union/oauth/authorize?*', async (route) => {
-    const url = new URL(route.request().url())
-    resumed = url.href === current.href
-    const dest = new URL(url.searchParams.get('redirect_uri')!)
-    dest.searchParams.set('state', url.searchParams.get('state')!)
-    dest.searchParams.set('code', 'private-resumed')
-    await route.fulfill({ status: 302, headers: { location: dest.href } })
-  })
-  const oldCallback = new URL(old.searchParams.get('redirect_uri')!)
-  oldCallback.searchParams.set('code', 'private-old')
-  oldCallback.searchParams.set('state', old.searchParams.get('state')!)
-  const response = await page.goto(oldCallback.href)
-  assert.equal(response?.status(), 403)
-  await page.getByRole('link', { name: '返回网盘授权' }).click()
-  await page.getByText(/尚未收到百度回调/).waitFor()
-  await page.getByText(/确认后停在百度页面.*20030/).waitFor()
-  await page.getByRole('button', { name: '复制回调地址' }).waitFor()
-  assert.equal(
-    await page.getByRole('link', { name: /打开百度应用控制台/ }).getAttribute('href'),
-    'https://pan.baidu.com/union/console/applist',
-  )
-  await page.getByText(base + '/baidu/oauth/callback', { exact: true }).waitFor()
+  page.setDefaultTimeout(11000)
+  await s.request('baidu/oauth', { client, confirm: true, desktop: true })
+  await page.goto(base + '/#accounts/baidu')
+  await page.getByText(/授权尚未完成，可从这里继续/).waitFor()
+  assert.equal(await page.getByRole('button', { name: '复制回调地址' }).count(), 0)
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   await page.getByRole('button', { name: '继续百度授权' }).click()
   await page.getByRole('heading', { name: '已授权 1 个目录', exact: true }).waitFor()
   await page.getByText('素材', { exact: true }).waitFor()
-  assert.equal(resumed, true)
+  assert.equal(opened, 2)
   assert.equal((await s.request('baidu/oauth')).connected, true)
 })
 
@@ -436,6 +477,7 @@ test('平台账号通过目录授权登录，按目录下载选中图片并预�
   const s = fixture(
     t,
     {
+      openConsent: async (url) => completedUrl(url),
       invoke: async ([op]) => {
         assert.equal(op, 'whoami')
         return { authenticated: false }
@@ -471,13 +513,6 @@ test('平台账号通过目录授权登录，按目录下载选中图片并预�
   t.after(() => browser.close())
   const p = await browser.newPage({ viewport: { width: 390, height: 844 } })
   p.setDefaultTimeout(9500)
-  await p.context().route('https://pan.baidu.com/union/oauth/authorize?*', async (route) => {
-    const url = new URL(route.request().url())
-    const dest = new URL(url.searchParams.get('redirect_uri')!)
-    dest.searchParams.set('state', url.searchParams.get('state')!)
-    dest.searchParams.set('code', 'private-code')
-    await route.fulfill({ status: 302, headers: { location: dest.href } })
-  })
   const click = (name: string) => p.getByRole('button', { name, exact: true }).click()
   await p.goto(base + '/#accounts')
   await click('授权网盘目录')
@@ -529,7 +564,7 @@ test('目录授权下选取上传位置，切换授权后旧窗口的自动备�
     },
     17757,
   )
-  assert.equal((await (await loginDirectory(s))()).statusCode, 302)
+  assert.equal((await (await loginDirectory(s))()).statusCode, 200)
   const base = await s.app.listen({ host: '127.0.0.1', port: s.port })
   const browser = await launch()
   t.after(() => browser.close())
@@ -556,7 +591,7 @@ test('目录授权下选取上传位置，切换授权后旧窗口的自动备�
       .setInputFiles({ name, mimeType: 'image/png', buffer: png })
   await add('原账号.png')
   await p.getByText(/已备份到百度网盘/).waitFor()
-  assert.equal((await (await loginDirectory(s))()).statusCode, 302)
+  assert.equal((await (await loginDirectory(s))()).statusCode, 200)
   await add('新账号.png')
   await p.getByText(/自动备份已暂停/).waitFor()
   assert.deepEqual(uploads, ['/案例/第一期/原账号.png'])

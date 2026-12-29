@@ -13,19 +13,38 @@ export function baiduConsentMessage(value: unknown) {
     10205: '请检查应用是否已上线。',
     20006: '百度登录已失效，请重新登录。',
     20025: '请检查授权参数。',
-    20030: '请核对百度应用安全设置中的完整回调地址。',
+    20030: '请确认当前应用未登记自定义回调地址，使用百度默认回调。',
     20031: '请检查百度应用的网盘权限。',
     20033: '百度授权服务繁忙，请稍后重试。',
   }
   return `百度拒绝了授权（${value}）。` + (errors[value] ?? '请检查百度页面提示。')
 }
 
-export function checkCallback(url: URL, state: string) {
-  const values = url.searchParams.getAll('state')
-  if (!values.length) return '回调未携带登录标识。'
-  if (values.some((v) => v !== state)) return '回调与当前登录不匹配。'
-  if (values.length > 1) return '回调重复携带了相同的登录标识。'
-  if (url.searchParams.has('errno') && url.searchParams.get('errno') !== '0') return '回调携带百度错误。'
-  if (!url.searchParams.has('code')) return '回调未携带授权码。'
-  return '登录标识匹配，已收到授权码。'
+// Read only Baidu's completed HTTPS navigation. The loopback service is never a
+// provider redirect. Do not send the confirmation code to any supplied URL.
+export function baiduReturn(address: string) {
+  if (address.length > 16384 || !URL.canParse(address)) return
+  const url = new URL(address)
+  if (url.username || url.password || url.hash || url.port || url.protocol !== 'https:') return
+  if (
+    !(url.hostname === 'pan.baidu.com' && url.pathname === '/union/oauth/authSuccess') &&
+    !(url.hostname === 'openapi.baidu.com' && url.pathname === '/oauth/2.0/login_success')
+  )
+    return
+  const states = url.searchParams.getAll('state')
+  const codes = url.searchParams.getAll('code')
+  if (
+    !states[0] ||
+    states.length > 2 ||
+    states.some((v) => v !== states[0]) ||
+    codes.length !== 1 ||
+    !codes[0] ||
+    codes[0].length > 8192 ||
+    url.searchParams.has('error') ||
+    url.searchParams.getAll('errno').some((n) => n !== '0') ||
+    url.searchParams.has('access_token') ||
+    url.searchParams.has('oauth_token')
+  )
+    return
+  return { state: states[0], code: codes[0], redirect_uri: url.origin + url.pathname }
 }
