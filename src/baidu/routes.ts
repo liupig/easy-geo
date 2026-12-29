@@ -54,6 +54,7 @@ export function baiduRoutes({ app, store }: Context, options: BaiduOptions = {})
     target: z.enum(['drive', 'open']).default('drive'),
   }
   const selection = browse.extend({
+    downloadId: z.uuid().optional(),
     folder: folderPath.default(''),
     key: z.string().regex(/^[1-9]\d*$/),
     name: z.string().min(1).max(255),
@@ -104,6 +105,7 @@ export function baiduRoutes({ app, store }: Context, options: BaiduOptions = {})
   app.get('/api/baidu', async () => {
     const scope = () => ({
       open: !!token,
+      downloadProgress: true,
       ...(remembered ? { remembered: true } : token && !configured ? { temporary: true } : {}),
     })
     try {
@@ -190,9 +192,17 @@ export function baiduRoutes({ app, store }: Context, options: BaiduOptions = {})
       throw new Problem('上传结果不明，请先核实网盘中的文件', 502)
     return { name: basename, action: data.action }
   })
-  app.post('/api/baidu/import', async (req, rep) => {
+  // A random per-request ID lets the UI follow a long transfer. Never accept
+  // local paths from the client or expose filenames through this endpoint.
+  const progress = new Map<string, () => Promise<number>>()
+  app.get('/api/baidu/progress/:id', async (req) => {
+    const { id } = z.object({ id: z.uuid() }).parse(req.params)
+    const read = progress.get(id)
+    return { bytes: read ? await read() : null }
+  })
+  async function download(input: z.output<typeof selection>) {
     const { drive, open } = current
-    const input = selection.parse(req.body)
+    const { downloadId } = input
     const listing = await drive.list(input)
     const selected = listing.items.find(
       (f) => f.key === input.key && f.name === input.name && f.size === input.size,
@@ -201,23 +211,44 @@ export function baiduRoutes({ app, store }: Context, options: BaiduOptions = {})
     const ext = checkFile(selected)
     if (input.source === 'open') {
       const stream = await open.read(selected)
-      return rep.code(201).send(await saveMedia(store, mediaDir, selected.name, stream, selected.size))
+      let received = 0
+      if (downloadId) progress.set(downloadId, async () => received)
+      return saveMedia(store, mediaDir, selected.name, stream, selected.size, (bytes) => {
+        received = bytes
+      })
     }
     const file =
       input.source === 'share' ? await drive.transfer(input, selected, input.folder) : selected
     if (file.path.startsWith('-')) throw new Problem('请先在网盘中修改以短横线开头的文件名')
     const temp = await mkdtemp(join(store.dir, 'baidu-import-'))
-    let media
     try {
       const local = join(temp, 'asset' + ext)
+      if (downloadId) {
+        // bdpan writes a .part file and renames it on completion.
+        progress.set(downloadId, async () => {
+          const part = await lstat(local + '.part').catch(() => null)
+          const stat = part ?? (await lstat(local).catch(() => null))
+          return stat?.isFile() ? Math.min(stat.size, file.size) : 0
+        })
+      }
       const result = object(await invoke(['download', file.path, local]))
       const stat = await lstat(local).catch(() => null)
       if (result.code !== 0 || !stat?.isFile() || stat.size !== file.size)
         throw new Problem('网盘文件没有完整下载，未加入素材库', 502)
-      media = await saveMedia(store, mediaDir, file.name, createReadStream(local), file.size)
+      return await saveMedia(store, mediaDir, file.name, createReadStream(local), file.size)
     } finally {
       await rm(temp, { recursive: true, force: true })
     }
-    return rep.code(201).send(media)
+  }
+  app.post('/api/baidu/import', async (req, rep) => {
+    const input = selection.parse(req.body)
+    const id = input.downloadId
+    if (id && progress.has(id)) throw new Problem('本次下载仍在进行中', 409)
+    if (id) progress.set(id, async () => 0)
+    try {
+      return rep.code(201).send(await download(input))
+    } finally {
+      if (id) progress.delete(id)
+    }
   })
 }

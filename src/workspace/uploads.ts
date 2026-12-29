@@ -40,6 +40,7 @@ export async function saveMedia(
   filename: string,
   file: Readable & { truncated?: boolean },
   expectedSize?: number,
+  onProgress?: (bytes: number) => void,
 ) {
   const ext = extname(filename).toLowerCase()
   if (!['.mp4', '.mov', '.jpg', '.png', '.jpeg'].includes(ext)) {
@@ -67,6 +68,7 @@ export async function saveMedia(
             return
           }
           sha.update(chunk)
+          onProgress?.(bytes)
           next(null, chunk)
         },
       }),

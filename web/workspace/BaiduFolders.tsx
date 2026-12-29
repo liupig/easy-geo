@@ -12,6 +12,64 @@ export const displayFolder = (path: string, target: Target = 'drive') =>
 export const browsePath = (path: string, target: Target) =>
   path && target === 'open' ? '/' + path : path
 
+// Only strip a root when it is a complete path segment.
+export function folderInput(value: string, target: Target) {
+  let path = value
+    .trim()
+    .replaceAll('\\', '/')
+    .replace(/^\/+|\/+$/g, '')
+  const roots = target === 'drive' ? [driveRoot, 'apps/bdpan'] : ['其他授权目录']
+  for (const root of roots) {
+    if (path === root || path.startsWith(root + '/')) {
+      path = path.slice(root.length + 1)
+      break
+    }
+  }
+  if (
+    path.startsWith('-') ||
+    (path && path.split('/').some((part) => !part || part === '.' || part === '..')) ||
+    /[:*?"<>|\x00-\x1f]|%(?:2e|2f|5c|25)/i.test(path)
+  )
+    throw Error('请填写有效的网盘目录，例如「成片/本周」。')
+  return path
+}
+
+export function FolderAddress({
+  target,
+  disabled,
+  visit,
+}: {
+  target: Target
+  disabled: boolean
+  visit: (value: string) => void
+}) {
+  const [value, setValue] = useState('')
+  return (
+    <form
+      className="ws-row"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (!disabled && value.trim()) visit(value)
+      }}
+    >
+      <input
+        aria-label="网盘目录路径"
+        autoComplete="off"
+        disabled={disabled}
+        maxLength={2048}
+        placeholder={
+          target === 'drive' ? '输入应用目录下的路径，如 成片/本周' : '输入授权路径，如 /成片/本周'
+        }
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+      />
+      <button disabled={disabled || !value.trim()} type="submit">
+        打开目录
+      </button>
+    </form>
+  )
+}
+
 export async function newFolder(folder: string, target: Target) {
   const name = (
     await askText('在「' + displayFolder(folder, target) + '」中新建文件夹，请输入名称。', '')
@@ -92,6 +150,12 @@ export function BaiduFolders({
             ? '这里只列出「我的应用数据/bdpan」下的文件夹。若要上传到其他位置，请返回并打开「其他授权目录」。'
             : '这是开放平台授权的目录，可能与当前百度账号不同。请选择允许写入的文件夹。'}
         </small>
+        <FolderAddress
+          key={path}
+          target={target}
+          disabled={task.busy}
+          visit={(value) => void task.run(() => load(folderInput(value, target)))}
+        />
         <div className="ws-between">
           <FolderTrail target={target} path={path} disabled={task.busy} open={visit} />
           <div className="ws-row">

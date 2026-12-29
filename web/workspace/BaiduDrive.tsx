@@ -11,6 +11,7 @@ import {
   FolderPlus,
   Link2,
   RefreshCw,
+  Send,
   Square,
   X,
 } from 'lucide-react'
@@ -23,6 +24,8 @@ import {
   BaiduFolders,
   browsePath,
   displayFolder,
+  FolderAddress,
+  folderInput,
   FolderTrail,
   newFolder,
   type Target,
@@ -86,6 +89,7 @@ export function useBaiduBackup(kind: Kind) {
 type Connection = {
   connected: boolean
   open: boolean
+  downloadProgress?: boolean
   temporary?: boolean
   remembered?: boolean
   username?: string
@@ -101,6 +105,7 @@ type Props = {
   canAuto: boolean
   close: () => void
   apply: (items: Media[]) => void
+  distribute?: (items: Media[]) => void
 }
 const labels = { drive: '我的网盘', share: '分享链接', open: '其他授权目录', backup: '备份到网盘' }
 const icons = { drive: Cloud, share: Link2, open: Folder, backup: CloudUpload }
@@ -108,6 +113,22 @@ function size(n: number) {
   if (n < 1024) return n + ' B'
   const power = n >= 1024 ** 3 ? 3 : n >= 1024 ** 2 ? 2 : 1
   return Number((n / 1024 ** power).toFixed(1)) + ' ' + ['B', 'KB', 'MB', 'GB'][power]
+}
+
+function DownloadProgress({ id, total }: { id: string; total: number }) {
+  const { data } = useData<{ bytes: number | null }>('baidu/progress/' + id, { bytes: null }, 1800)
+  const bytes = data.bytes
+  const percent = bytes === null ? undefined : Math.floor((bytes / total) * 100)
+  return (
+    <span className="bd-meter">
+      <progress aria-label="网盘下载进度" max={100} value={percent} />
+      {bytes === null
+        ? '准备下载'
+        : bytes >= total
+          ? '正在校验文件'
+          : size(bytes) + ' / ' + size(total) + ' · ' + percent + '%'}
+    </span>
+  )
 }
 
 function useBaiduConnection(onDisconnect: () => void, revision = 0) {
@@ -209,7 +230,7 @@ export function BaiduAccount({
             {!failed && account.data?.username && <bdi>{account.data.username}</bdi>}
             {account.data?.open && <small>其他授权目录已连接</small>}
           </div>
-          <small>浏览网盘或分享链接，下载视频、图片到素材库，也可以选择文件夹上传。</small>
+          <small>指定网盘目录或打开分享链接，下载到素材库或分发到多个平台。也可以选择文件夹上传。</small>
         </div>
         <div className="ws-row">
           {account.data && (
@@ -253,6 +274,7 @@ export function BaiduDrive({
   canAuto,
   close,
   apply,
+  distribute,
 }: Props) {
   const connection = useBaiduConnection(settings.disconnect)
   const { account, task, connected, disconnect } = connection
@@ -270,12 +292,14 @@ export function BaiduDrive({
   const [picked, pick] = useState<(Entry & { location: Browse })[]>([])
   const [filter, search] = useState('')
   const [progress, report] = useState('')
+  const [transfer, setTransfer] = useState<{ id: string; total: number }>()
   const [saved, save] = useState<Record<string, string>>({})
   const [uploading, setUploading] = useState<Progress>()
   const [localFiles, setLocalFiles] = useState<File[]>([])
   const [uploaded, setUploaded] = useState<string[]>([])
   const localInput = useRef<HTMLInputElement>(null)
   const [completed, record] = useState<Media[]>([])
+  const downloaded = useRef(new Set<string>())
   const left = useRef(false)
   const importing = tab !== 'backup'
   const available =
@@ -296,6 +320,16 @@ export function BaiduDrive({
     go(next)
     setParents(stack)
     search('')
+  }
+  function jump(value: string, source: Target) {
+    void task.run(async () => {
+      const path = folderInput(value, source)
+      const parts = path ? path.split('/') : []
+      await list(
+        { source, path: browsePath(path, source) },
+        parts.map((_, i) => ({ source, path: browsePath(parts.slice(0, i).join('/'), source) })),
+      )
+    })
   }
   function reset() {
     setListing(undefined)
@@ -318,7 +352,40 @@ export function BaiduDrive({
     if (!file.size) return '空文件'
     return ''
   }
-  function importSelected() {
+  function fileKey(location: Browse, key: string) {
+    return JSON.stringify([location.source, location.link, key])
+  }
+  function pickFolder() {
+    void task.run(async () => {
+      if (!listing) return
+      const next = [...picked]
+      const seen = new Set(next.map((item) => item.key))
+      for (let page = 1; ; page++) {
+        if (left.current) return
+        const location = { ...place, page }
+        const result =
+          page === (place.page ?? 1) ? listing : await api<Listing>('baidu/list', 'POST', location)
+        for (const item of result.items) {
+          if (
+            item.dir ||
+            reason(item) ||
+            seen.has(item.key) ||
+            downloaded.current.has(fileKey(location, item.key))
+          )
+            continue
+          if (next.length >= remaining)
+            throw Error('本目录素材超过剩余可选数量，请分批勾选。当前选择未改变。')
+          seen.add(item.key)
+          next.push({ ...item, location })
+        }
+        if (!result.more) break
+        if (page >= 100) throw Error('目录过大，请按页选择素材。当前选择未改变。')
+      }
+      if (!next.length) throw Error('这个目录下没有可导入的素材，请检查文件格式或进入子文件夹。')
+      pick(next)
+    })
+  }
+  function importSelected(done: (items: Media[]) => void) {
     void task.run(async () => {
       if (
         tab === 'share' &&
@@ -334,23 +401,35 @@ export function BaiduDrive({
         return
       const added = [...completed]
       try {
-        for (const { key, name, size, location } of picked) {
-          report((tab === 'share' ? '正在转存并下载 ' : '正在下载 ') + name)
+        for (const [i, { key, name, size: bytes, location }] of picked.entries()) {
+          const downloadId = account.data?.downloadProgress ? crypto.randomUUID() : undefined
+          if (downloadId) setTransfer({ id: downloadId, total: bytes })
+          report(
+            (tab === 'share' ? '正在转存并下载 ' : '正在下载 ') +
+              (i + 1) +
+              '/' +
+              picked.length +
+              ' · ' +
+              name,
+          )
           const m = await api<Media>('baidu/import', 'POST', {
             ...location,
             ...(tab === 'share' ? { folder } : {}),
             key,
             name,
-            size,
+            downloadId,
+            size: bytes,
             confirm: true,
           })
           if (left.current) return
           added.push(m)
+          downloaded.current.add(fileKey(location, key))
           record([...added])
           pick((prev) => prev.filter((x) => x.key !== key))
         }
-        apply(added)
+        done(added)
       } finally {
+        setTransfer(undefined)
         report('')
       }
     })
@@ -464,8 +543,12 @@ export function BaiduDrive({
         {uploading ? (
           <UploadProgress {...uploading} />
         ) : progress ? (
-          <p role="status" className="ws-banner">
-            {progress}。返回后当前文件仍会继续传输{importing ? '，成功后可从「已上传文件」选择' : ''}。
+          <p role="status" className="ws-banner bd-progress">
+            {progress}
+            {transfer && <DownloadProgress key={transfer.id} {...transfer} />}
+            <small>
+              返回后当前文件仍会继续传输{importing ? '，成功后可从「已上传文件」选择' : ''}。
+            </small>
           </p>
         ) : (
           task.notice
@@ -735,6 +818,14 @@ export function BaiduDrive({
             {tab === 'share' && (
               <small>先查看分享内容。确认导入后仅转存所选文件，网盘会保留副本。</small>
             )}
+            {(tab === 'drive' || tab === 'open') && (
+              <FolderAddress
+                key={tab + relative}
+                target={tab}
+                disabled={busy}
+                visit={(value) => jump(value, tab)}
+              />
+            )}
             <div className="ws-between">
               {tab === 'drive' || tab === 'open' ? (
                 <FolderTrail
@@ -808,6 +899,17 @@ export function BaiduDrive({
             </div>
             {listing && (
               <>
+                {(library || remaining > 1) && (
+                  <div className="ws-between">
+                    <small>
+                      选取当前目录所有分页中符合格式和大小要求的素材，不含子文件夹。
+                      {filter && '请先清空筛选。'}
+                    </small>
+                    <button disabled={busy || !!filter || !remaining} onClick={pickFolder}>
+                      <CheckSquare size={15} /> 选取本目录素材
+                    </button>
+                  </div>
+                )}
                 {(listing.items.length > 8 || filter) && (
                   <input
                     type="search"
@@ -823,7 +925,9 @@ export function BaiduDrive({
                   {visible.map((f) => {
                     const chosen = picked.some((x) => x.key === f.key)
                     const Icon = f.dir ? Folder : /\.(mp4|mov)$/i.test(f.name) ? FileVideo : FileImage
-                    const unavailable = reason(f)
+                    const unavailable = downloaded.current.has(fileKey(place, f.key))
+                      ? '已下载'
+                      : reason(f)
                     return (
                       <button
                         key={f.key}
@@ -911,17 +1015,36 @@ export function BaiduDrive({
                   仅使用已导入的 {completed.length} 个文件
                 </button>
               )}
-              <button className="ws-cta" disabled={!picked.length || busy} onClick={importSelected}>
-                <CloudDownload size={16} />
-                {tab === 'share'
-                  ? '转存并导入'
-                  : library
-                    ? '下载到素材库'
-                    : replacesVideo
-                      ? '替换稿件视频'
-                      : '导入到稿件'}
-                {picked.length ? '（' + picked.length + '）' : ''}
-              </button>
+              <div className="ws-row">
+                <button
+                  className={distribute ? '' : 'ws-cta'}
+                  disabled={!picked.length || busy}
+                  onClick={() => importSelected(apply)}
+                >
+                  <CloudDownload size={16} />
+                  {tab === 'share'
+                    ? '转存并导入'
+                    : library
+                      ? '下载到素材库'
+                      : replacesVideo
+                        ? '替换稿件视频'
+                        : '导入到稿件'}
+                  {picked.length ? '（' + picked.length + '）' : ''}
+                </button>
+                {distribute && (
+                  <button
+                    className="ws-cta"
+                    disabled={busy || !(picked.length || completed.length)}
+                    onClick={() => (picked.length ? importSelected(distribute) : distribute(completed))}
+                  >
+                    <Send size={16} />
+                    下载并分发
+                    {picked.length || completed.length
+                      ? '（' + (picked.length + completed.length) + '）'
+                      : ''}
+                  </button>
+                )}
+              </div>
             </div>
           </>
         )}

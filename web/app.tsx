@@ -62,7 +62,8 @@ import { BufferConnection } from './BufferConnection.tsx'
 import { ArticleConnection } from './ArticleConnection.tsx'
 import { DirectPanel, DirectSignIn, emptyDirect } from './Direct.tsx'
 import { networks, formats, youtubeFormat, type Network } from '../src/direct/catalog.ts'
-import { networkFields } from '../src/platforms/definition.ts'
+import { selectedDraft } from './workspace/targets.ts'
+import { BaiduDistribution } from './workspace/BaiduDistribution.tsx'
 
 import { LibraryBig, CalendarDays, FolderPlus, FolderOpen } from 'lucide-react'
 import { UploadArt } from './UploadArt.tsx'
@@ -113,16 +114,6 @@ function Brand({ id }: { id: Platform }) {
       <img src={'/icons/' + site(id).icon} alt="" />
     </span>
   )
-}
-function selectedDraft(d: Draft, platforms: Platform[]) {
-  const variants = { ...d.variants }
-  for (const id of d.platforms) if (!platforms.includes(id)) delete variants[id]
-  const cover = platforms.some((id) => specFor(id, d.kind).cover === 'required') ? d.cover : undefined
-  const next = { ...d, platforms, variants, cover }
-  if (!platforms.includes('youtube')) delete next.youtubeWeb
-  const fields = new Set(platforms.flatMap((p) => specFor(p, d.kind).fields.map((f) => f.key)))
-  for (const key of networkFields) if (!fields.has(key)) delete next[key]
-  return next
 }
 function resultSummary(job: Job) {
   const drafts = job.deliveries.filter((x) => modeFor(x.platform, job.draft.kind) === 'draft')
@@ -225,6 +216,7 @@ function App() {
   const [media, setMedia] = useState<Media[]>([])
   const [progress, setProgress] = useState<{ name: string; percent: number }>()
   const backup = useBaiduBackup(kind)
+  const [distribution, setDistribution] = useState<Media[]>([])
   const managingDrive = panel === 'baidu-drive' || panel === 'baidu-backup' || panel === 'baidu-open'
   const [drag, setDrag] = useState(false),
     [limit, setLimit] = useState(20)
@@ -1010,6 +1002,9 @@ function App() {
                         <button className="link" onClick={() => pop('baidu')}>
                           <Cloud size={16} />
                           百度网盘
+                        </button>
+                        <button className="link" onClick={() => pop('baidu-drive')}>
+                          按目录分发
                         </button>
                         <button className="link" onClick={() => pop('assets')}>
                           <FolderOpen size={16} />
@@ -1885,6 +1880,15 @@ function App() {
           items={managingDrive ? [] : mediaIds(d).flatMap((id) => media.filter((m) => m.id === id))}
           settings={backup}
           canAuto={!article && !managingDrive}
+          distribute={
+            managingDrive
+              ? (files) => {
+                  setDistribution(files)
+                  pop('baidu-distribution')
+                  bump((n) => n + 1)
+                }
+              : undefined
+          }
           close={() => {
             pop('')
             if (managingDrive) bump((n) => n + 1)
@@ -1906,6 +1910,24 @@ function App() {
             else update({ media: [...(video ? [] : d.media), ...files.map((f) => f.id)] })
             pop('')
             toast('已从百度网盘导入 ' + files.length + ' 个文件')
+          }}
+        />
+      )}
+      {panel === 'baidu-distribution' && (
+        <BaiduDistribution
+          media={distribution}
+          accounts={checkAccounts}
+          allowStudio={!directState.data.backgroundOnly}
+          close={() => {
+            setDistribution([])
+            pop('')
+          }}
+          done={() => {
+            setDistribution([])
+            pop('')
+            filterHistory('')
+            setPage(2)
+            void refresh()
           }}
         />
       )}

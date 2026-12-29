@@ -168,6 +168,39 @@
 .bd-drive .bd-actions {
   padding: 4px 0;
 }
+.bd-images img {
+  width: 80px;
+  height: 80px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: var(--field);
+}
+.bd-poster {
+  max-width: 260px;
+}
+.bd-drive > .bd-progress {
+  position: sticky;
+  top: 72px;
+  z-index: 1;
+  display: grid;
+  gap: 6px;
+}
+.bd-meter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.bd-meter progress {
+  flex: 1 1 130px;
+  min-width: 0;
+  height: 10px;
+  accent-color: var(--accent);
+}
+.bd-drive .bd-target .ws-row > b {
+  margin: 0;
+  min-width: 38px;
+}
 @media (max-width: 540px) {
   .bd-entry .bd-links {
     gap: 10px;
