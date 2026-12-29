@@ -14,6 +14,59 @@
   display: block;
   margin-top: 5px;
 }
+.bd-account button,
+.bd-drive .ws-row button,
+.bd-target button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.bd-target,
+.bd-local {
+  padding: 16px;
+  border-radius: 14px;
+}
+.bd-target {
+  background: var(--tint);
+}
+.bd-target b {
+  display: block;
+  margin-top: 4px;
+  font-size: 15px;
+}
+.bd-local {
+  border: 1px solid var(--line);
+}
+.bd-scope,
+.bd-trail,
+.bd-trail span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.bd-scope {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+  justify-content: space-between;
+}
+.bd-drive .bd-trail button {
+  padding: 4px;
+  border: 0;
+  color: var(--accent);
+}
+.bd-trail svg {
+  color: var(--muted);
+}
+.bd-drive .ws-between > input[type='search'] {
+  max-width: min(100%, 260px);
+}
+.bd-drive .bd-item > span {
+  min-width: 0;
+  flex: 1 1 180px;
+}
 .media-label.bd-entry {
   flex-wrap: wrap;
   row-gap: 6px;
@@ -99,6 +152,18 @@
 }
 .bd-list button small {
   flex: none;
+}
+.bd-drive .bd-selected button {
+  padding: 5px 9px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+.bd-drive .bd-list button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--tint);
+}
+.bd-drive .bd-list button svg {
+  flex-shrink: 0;
 }
 .bd-drive .bd-actions {
   padding: 4px 0;

@@ -1,0 +1,169 @@
+import { useEffect, useState } from 'react'
+import { ChevronRight, Folder, FolderPlus, RefreshCw } from 'lucide-react'
+import type { Listing } from '../../src/baidu/files.ts'
+import { api } from './api.ts'
+import { askText } from './Flow.tsx'
+import { Panel, useTask } from './ui.tsx'
+
+export const driveRoot = '我的应用数据/bdpan'
+export type Target = 'drive' | 'open'
+export const displayFolder = (path: string, target: Target = 'drive') =>
+  (target === 'open' ? '其他授权目录' : driveRoot) + (path ? '/' + path : '')
+export const browsePath = (path: string, target: Target) =>
+  path && target === 'open' ? '/' + path : path
+
+export async function newFolder(folder: string, target: Target) {
+  const name = (
+    await askText('在「' + displayFolder(folder, target) + '」中新建文件夹，请输入名称。', '')
+  )?.trim()
+  if (!name) return
+  if (
+    name === '.' ||
+    /[\\/:*?"<>|\x00-\x1f]|\.$|%(?:2e|2f|5c|25)/i.test(name) ||
+    (!folder && name.startsWith('-'))
+  )
+    throw Error('请使用有效的文件夹名称，不要输入路径。')
+  return (await api<{ path: string }>('baidu/mkdir', 'POST', { folder, name, target, confirm: true }))
+    .path
+}
+
+export function FolderTrail({
+  path,
+  target,
+  disabled,
+  open,
+}: {
+  path: string
+  target: Target
+  disabled: boolean
+  open: (path: string) => void
+}) {
+  const parts = path ? path.split('/') : []
+  return (
+    <div className="bd-trail" aria-label="当前目录">
+      {[displayFolder('', target), ...parts].map((name, i) => (
+        <span key={i}>
+          {i > 0 && <ChevronRight size={14} />}
+          {i === parts.length ? (
+            <b>{name}</b>
+          ) : (
+            <button disabled={disabled} onClick={() => open(parts.slice(0, i).join('/'))}>
+              {name}
+            </button>
+          )}
+        </span>
+      ))}
+    </div>
+  )
+}
+
+export function BaiduFolders({
+  initial,
+  target,
+  select,
+  close,
+}: {
+  initial: string
+  target: Target
+  select: (path: string) => void
+  close: () => void
+}) {
+  const task = useTask()
+  const [current, setCurrent] = useState<{ path: string; page: number; list: Listing }>()
+  const path = current?.path ?? initial
+  async function load(next: string, page = 1) {
+    const list = await api<Listing>('baidu/list', 'POST', {
+      source: target,
+      path: browsePath(next, target),
+      page,
+      foldersOnly: true,
+    })
+    setCurrent({ path: next, page, list })
+  }
+  const visit = (next: string, page = 1) => void task.run(() => load(next, page))
+  useEffect(() => {
+    visit(initial)
+  }, [])
+  return (
+    <Panel title="选择上传文件夹" close={close}>
+      <div className="ws-stack bd-drive">
+        <small>
+          {target === 'drive'
+            ? '这里只列出「我的应用数据/bdpan」下的文件夹。若要上传到其他位置，请返回并打开「其他授权目录」。'
+            : '这是开放平台授权的目录，可能与当前百度账号不同。请选择允许写入的文件夹。'}
+        </small>
+        <div className="ws-between">
+          <FolderTrail target={target} path={path} disabled={task.busy} open={visit} />
+          <div className="ws-row">
+            {path && (
+              <button disabled={task.busy} onClick={() => visit(path.split('/').slice(0, -1).join('/'))}>
+                上一级
+              </button>
+            )}
+            <button disabled={task.busy} onClick={() => visit(path, current?.page)}>
+              <RefreshCw size={14} />
+              刷新
+            </button>
+            <button
+              disabled={!current || task.busy}
+              onClick={() =>
+                void task.run(async () => {
+                  const child = await newFolder(path, target)
+                  if (child) await load(child)
+                })
+              }
+            >
+              <FolderPlus size={16} />
+              新建文件夹
+            </button>
+          </div>
+        </div>
+        {task.notice}
+        {current && (
+          <>
+            <div className="bd-list">
+              {!current.list.items.length && <p>这里没有子文件夹，可新建文件夹或直接选择当前目录。</p>}
+              {current.list.items.map((item) => (
+                <button
+                  key={item.key}
+                  disabled={task.busy}
+                  onClick={() => visit(item.path.replace(/^\//, ''))}
+                >
+                  <Folder size={18} />
+                  <span>{item.name}</span>
+                  <ChevronRight size={16} />
+                </button>
+              ))}
+            </div>
+            {(current.page > 1 || current.list.more) && (
+              <div className="ws-row">
+                <button
+                  disabled={task.busy || current.page === 1}
+                  onClick={() => visit(path, current.page - 1)}
+                >
+                  上一页
+                </button>
+                <small>第 {current.page} 页</small>
+                <button
+                  disabled={task.busy || !current.list.more}
+                  onClick={() => visit(path, current.page + 1)}
+                >
+                  下一页
+                </button>
+              </div>
+            )}
+          </>
+        )}
+        <div className="ws-between bd-target">
+          <div>
+            <small>将上传到</small>
+            <b>{displayFolder(path, target)}</b>
+          </div>
+          <button className="ws-cta" disabled={!current || task.busy} onClick={() => select(path)}>
+            选择此文件夹
+          </button>
+        </div>
+      </div>
+    </Panel>
+  )
+}

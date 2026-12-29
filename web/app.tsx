@@ -223,6 +223,7 @@ function App() {
   const [media, setMedia] = useState<Media[]>([])
   const [progress, setProgress] = useState<{ name: string; percent: number }>()
   const backup = useBaiduBackup(kind)
+  const managingDrive = panel === 'baidu-drive' || panel === 'baidu-backup' || panel === 'baidu-open'
   const [drag, setDrag] = useState(false),
     [limit, setLimit] = useState(20)
   const timer = useRef<number>(0),
@@ -1537,7 +1538,13 @@ function App() {
             )}
           </>
         )}
-        {page === 1 && <BaiduAccount revision={epoch} onDisconnect={() => backup.change(false)} />}
+        {page === 1 && (
+          <BaiduAccount
+            revision={epoch}
+            onDisconnect={backup.disconnect}
+            browse={(tab) => pop('baidu-' + tab)}
+          />
+        )}
         {page === 1 && (
           <section className="card background-preference">
             <div>
@@ -1838,21 +1845,32 @@ function App() {
           }}
         />
       )}
-      {panel === 'baidu' && (
+      {(panel === 'baidu' || managingDrive) && (
         <BaiduDrive
-          type={video ? 'video' : 'photo'}
-          limit={video ? 1 : article ? 10 : Math.max(0, maxPhotos - d.media.length)}
+          initial={panel === 'baidu-backup' ? 'backup' : panel === 'baidu-open' ? 'open' : 'drive'}
+          type={managingDrive ? 'library' : video ? 'video' : 'photo'}
+          limit={managingDrive ? 30 : video ? 1 : article ? 10 : Math.max(0, maxPhotos - d.media.length)}
           maxBytes={
-            video
-              ? (bufferTargets.length ? 1 : 2) * 1024 ** 3
-              : (photo && webSelected ? 16 : 20) * 1024 ** 2
+            managingDrive
+              ? 2 * 1024 ** 3
+              : video
+                ? (bufferTargets.length ? 1 : 2) * 1024 ** 3
+                : (photo && webSelected ? 16 : 20) * 1024 ** 2
           }
-          items={mediaIds(d).flatMap((id) => media.filter((m) => m.id === id))}
-          auto={backup.active}
-          canAuto={!article}
-          changeAuto={backup.change}
-          close={() => pop('')}
+          items={managingDrive ? [] : mediaIds(d).flatMap((id) => media.filter((m) => m.id === id))}
+          settings={backup}
+          canAuto={!article && !managingDrive}
+          close={() => {
+            pop('')
+            if (managingDrive) bump((n) => n + 1)
+          }}
           apply={(files) => {
+            if (managingDrive) {
+              pop('')
+              bump((n) => n + 1)
+              toast('已下载 ' + files.length + ' 个文件。在「内容发布 → 已上传文件」中选择使用。')
+              return
+            }
             setMedia((ms) => [...ms, ...files])
             if (article)
               update({

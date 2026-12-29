@@ -37,8 +37,13 @@ export function openDrive(token: string, request = fetch) {
     }
   }
   return {
-    async list(path: string, start: number, limit: number) {
-      const files = await query('list', { dir: path || '/', start: String(start), limit: String(limit) })
+    async list(path: string, start: number, limit: number, foldersOnly = false) {
+      const files = await query('list', {
+        dir: path || '/',
+        start: String(start),
+        limit: String(limit),
+        ...(foldersOnly ? { folder: '1' } : {}),
+      })
       return files.map((raw) => {
         const item = z
           .object({

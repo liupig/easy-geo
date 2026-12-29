@@ -30,6 +30,22 @@ export function validName(name: string) {
   return !!name && name !== '.' && name !== '..' && !/[/\\\x00-\x1f]|%(?:2f|5c|2e|25)/i.test(name)
 }
 
+// Only relative paths inside the CLI's app directory can be write targets.
+export const folderName = z
+  .string()
+  .min(1)
+  .max(255)
+  .refine((name) => validName(name) && name === name.trim() && !/[:*?"<>|]|\.$/.test(name))
+export const folderPath = z
+  .string()
+  .max(1800)
+  .refine(
+    (path) =>
+      !path ||
+      (!path.startsWith('-') && path.split('/').every((part) => folderName.safeParse(part).success)),
+  )
+export const childPath = (parent: string, name: string) => (parent ? parent + '/' : '') + name
+
 function shareArgs(input: Browse) {
   let link: URL
   try {
@@ -71,7 +87,7 @@ function entry(raw: unknown, share: boolean, parent: string): Entry {
 }
 
 export function files(invoke: Invoke, open: ReturnType<typeof openDrive>) {
-  async function list(input: z.output<typeof browse>): Promise<Listing> {
+  async function list(input: z.output<typeof browse>, foldersOnly = false): Promise<Listing> {
     const { source, path, page } = input
     const start = (page - 1) * pageSize
     if (path) {
@@ -80,12 +96,14 @@ export function files(invoke: Invoke, open: ReturnType<typeof openDrive>) {
         throw new Problem('网盘目录无效')
     }
     if (source === 'open') {
-      const found = await open.list(path, start, pageSize)
+      const found = await open.list(path, start, pageSize, foldersOnly)
       return {
-        items: found.map((f) => {
-          if (!validName(f.name)) throw invalid()
-          return { ...f, path: path + '/' + f.name }
-        }),
+        items: found
+          .filter((f) => !foldersOnly || f.dir)
+          .map((f) => {
+            if (!validName(f.name)) throw invalid()
+            return { ...f, path: path + '/' + f.name }
+          }),
         more: found.length === pageSize,
       }
     }
@@ -93,13 +111,18 @@ export function files(invoke: Invoke, open: ReturnType<typeof openDrive>) {
       const result = await invoke([
         'ls',
         ...(path ? [path] : []),
+        ...(foldersOnly ? ['--folder'] : []),
         '--start',
         String(start),
         '--limit',
         String(pageSize),
       ])
       if (!Array.isArray(result)) throw invalid()
-      return { items: result.map((r) => entry(r, false, path)), more: result.length === pageSize }
+      const items = result.map((r) => entry(r, false, path))
+      return {
+        items: foldersOnly ? items.filter((item) => item.dir) : items,
+        more: result.length === pageSize,
+      }
     }
     const result = object(
       await invoke([
@@ -122,11 +145,16 @@ export function files(invoke: Invoke, open: ReturnType<typeof openDrive>) {
     }
   }
 
-  async function transfer(input: Browse, file: Entry) {
+  async function mkdir(path: string) {
+    if (!path || !folderPath.safeParse(path).success) throw new Problem('请检查网盘文件夹名称')
+    const made = object(await invoke(['mkdir', path]))
+    if (made.status !== 'ok' && made.code !== 0) throw new Problem('无法创建网盘文件夹', 502)
+  }
+
+  async function transfer(input: Browse, file: Entry, folder: string) {
     // A fresh directory makes the asynchronous result unambiguous even for repeated names.
-    const dest = 'EasyGEO-' + randomUUID().slice(0, 12)
-    const made = object(await invoke(['mkdir', dest]))
-    if (made.status !== 'ok' && made.code !== 0) throw new Problem('无法创建网盘转存目录', 502)
+    const dest = childPath(folder, 'EasyGEO-' + randomUUID().slice(0, 12))
+    await mkdir(dest)
     const reply = object(
       await invoke(['transfer', 'select', ...shareArgs(input), '--fsid', file.key, '-d', dest]),
     )
@@ -145,7 +173,7 @@ export function files(invoke: Invoke, open: ReturnType<typeof openDrive>) {
       409,
     )
   }
-  return { list, transfer }
+  return { list, mkdir, transfer }
 }
 
 export function checkFile(file: Entry) {

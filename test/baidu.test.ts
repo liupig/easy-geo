@@ -8,6 +8,7 @@ import { server } from '../src/server.ts'
 import { blank } from '../src/shared.ts'
 import { launch } from '../src/browser.ts'
 import { parseDriveJson } from '../src/baidu/cli.ts'
+import { openWriter } from '../src/baidu/open-upload.ts'
 import type { BaiduOptions } from '../src/baidu/routes.ts'
 
 const png = readFileSync('web/icons/zhihu.png')
@@ -155,6 +156,36 @@ test('分享链接只预览，显式导入才转存选中的文件，保留长 I
   assert.equal(store.history().length, 0)
 })
 
+test('上传和建目录仅接受应用内相对目录，分享转存落在所选文件夹', async (t) => {
+  const { request, commands } = fixture(t)
+  for (const folder of [
+    '..',
+    '/root',
+    '素材/../其他',
+    '--config-path',
+    'C:\\Temp',
+    'a//b',
+    '%2e%2e/a',
+    'a/%252f',
+    'a/',
+  ]) {
+    await request('baidu/upload', { id: randomUUID(), folder, confirm: true }, 400)
+    await request('baidu/mkdir', { folder, name: '成品', confirm: true }, 400)
+  }
+  for (const name of ['', '.', '..', 'a/b', 'a\\b', '--config-path', 'a%2Fb']) {
+    await request('baidu/mkdir', { folder: '', name, confirm: true }, 400)
+  }
+  await request('baidu/mkdir', { folder: '', name: '素材', confirm: false }, 400)
+  assert.equal(commands.length, 0)
+  assert.deepEqual(await request('baidu/mkdir', { folder: '成品', name: '第一集', confirm: true }), {
+    path: '成品/第一集',
+  })
+  assert.deepEqual(commands.at(-1), ['mkdir', '成品/第一集'])
+  await request('baidu/import', { ...share, ...chosen, folder: '成品/第一集' }, 201)
+  const cmd = commands.find((c) => c[1] === 'select')!
+  assert.match(cmd.at(-1)!, /^成品\/第一集\/EasyGEO-/)
+})
+
 test('拒绝外站、目录穿越、错误大小和伪造图片，下载临时文件始终清理', async (t) => {
   let damaged = true
   const { request, store, dir } = fixture(t, {
@@ -224,6 +255,82 @@ test('其他授权目录只信任官方文件信息，拒绝把凭据发给外�
   unsafe = false
   const m = await request('baidu/import', pick, 201)
   assert.deepEqual(readFileSync(store.file(m.id)), png)
+})
+
+test('其他授权目录验证令牌、选择可写文件夹、单文件上传，失败不回退到默认账号', async (t) => {
+  const secret = 'test-granted-scope'
+  let deny = false
+  const { request, commands } = fixture(t, {
+    request: async (input, init) => {
+      const url = new URL(String(input))
+      assert.equal(url.searchParams.get('access_token'), secret)
+      assert.equal(init?.redirect, 'error')
+      const method = url.searchParams.get('method')
+      if (method === 'list') {
+        assert.equal(url.searchParams.get('dir'), '/')
+        return Response.json({
+          errno: 0,
+          list: [{ fs_id: 123, server_filename: '成品', isdir: 1, size: 0 }],
+        })
+      }
+      if (method === 'create') {
+        const fields = init!.body as URLSearchParams
+        assert.equal(fields.get('path'), '/成品/封面')
+        assert.equal(fields.get('isdir'), '1')
+        return Response.json({ errno: 0, path: '/成品/封面', isdir: 1 })
+      }
+      assert.equal(url.hostname, 'd.pcs.baidu.com')
+      assert.equal(url.searchParams.get('ondup'), 'newcopy')
+      assert.equal(url.searchParams.get('path'), '/成品/封面/' + image.name)
+      assert.equal(((init!.body as FormData).get('file') as Blob).size, png.length)
+      return Response.json(
+        deny ? { error_code: 31024 } : { fs_id: 23, path: '/成品/封面/' + image.name, size: png.length },
+      )
+    },
+  })
+  const media = await request('baidu/import', { source: 'drive', ...chosen }, 201)
+  const payload = { id: media.id, target: 'open', folder: '成品/封面', confirm: true }
+  await request('baidu/upload', payload, 409)
+  await request('baidu/open', { token: secret, confirm: false }, 400)
+  assert.deepEqual(await request('baidu/open', { token: secret, confirm: true }), { open: true })
+  assert.deepEqual(await request('baidu'), { connected: true, open: true, temporary: true })
+  const dirs = await request('baidu/list', { source: 'open', foldersOnly: true })
+  assert.equal(dirs.items[0].path, '/成品')
+  await request('baidu/mkdir', { target: 'open', folder: '成品', name: '封面', confirm: true })
+  assert.equal((await request('baidu/upload', payload)).name, image.name)
+  deny = true
+  assert.doesNotMatch(JSON.stringify(await request('baidu/upload', payload, 502)), /test-granted-scope/)
+  assert.equal(
+    commands.some((c) => c[0] === 'upload'),
+    false,
+  )
+})
+
+test('开放平台分片上传保留目标目录，校验分片并使用云端返回的校验值', async (t) => {
+  const { dir } = fixture(t)
+  const file = join(dir, 'video.mp4')
+  const bytes = 4 * 1024 ** 2 + 31
+  writeFileSync(file, Buffer.alloc(bytes, 3))
+  const path = '/视频/样片.mp4'
+  const sent: number[] = []
+  const writer = openWriter('test-token', async (input, init) => {
+    const url = new URL(String(input))
+    const fields = init!.body as URLSearchParams
+    if (url.searchParams.get('method') === 'upload') {
+      assert.equal(url.searchParams.get('path'), path)
+      const index = Number(url.searchParams.get('partseq'))
+      sent.push(((init!.body as FormData).get('file') as Blob).size)
+      return Response.json({ md5: 'cloud-' + index })
+    }
+    assert.equal(fields.get('path'), path)
+    assert.equal(fields.get('rtype'), '1')
+    if (url.searchParams.get('method') === 'precreate')
+      return Response.json({ errno: 0, uploadid: 'session', block_list: [0, 1] })
+    assert.deepEqual(JSON.parse(fields.get('block_list')!), ['cloud-0', 'cloud-1'])
+    return Response.json({ errno: 0, path, size: bytes })
+  })
+  assert.equal((await writer.upload(file, path, bytes)).name, '样片.mp4')
+  assert.deepEqual(sent, [4 * 1024 ** 2, 31])
 })
 
 test('网盘授权只在确认后请求，拒绝非百度授权页面，不暴露账号凭据', async (t) => {
@@ -346,6 +453,135 @@ test('平台账号能连接和断开百度网盘，与内容发布共用授权�
   assert.equal(logouts, 1)
   assert.equal(listings, 1)
   assert.equal(store.history().length, 0)
+})
+
+test('平台账号浏览并下载到素材库，新建二级目录后本地上传和自动备份使用同一目标', async (t) => {
+  const written: string[] = []
+  const created: string[] = []
+  const { app, port, store } = fixture(
+    t,
+    {
+      invoke: async ([op, first, second, ...rest]) => {
+        if (op === 'whoami') return { authenticated: true, has_valid_token: true, username: '素材账号' }
+        if (op === 'ls') {
+          const path = first.startsWith('--') ? '' : first
+          const folders = [first, second, ...rest].includes('--folder')
+          if (!path)
+            return [
+              {
+                fsid: '55',
+                isdir: true,
+                server_filename: '我的作品',
+                size: 0,
+                path: '/apps/bdpan/我的作品',
+              },
+            ]
+          if (path === '我的作品' && !folders)
+            return [{ ...entry, path: '/apps/bdpan/我的作品/' + image.name }]
+          return []
+        }
+        if (op === 'download') {
+          assert.equal(first, '我的作品/' + image.name)
+          writeFileSync(second, png)
+          return { code: 0 }
+        }
+        if (op === 'mkdir') {
+          created.push(first)
+          return { status: 'ok' }
+        }
+        assert.equal(op, 'upload')
+        written.push(second)
+        return { code: 0, data: { action: 'created', saved_path: '/apps/bdpan/' + second } }
+      },
+      request: async (input) => {
+        const url = new URL(String(input))
+        assert.equal(url.searchParams.get('method'), 'list')
+        return Response.json({
+          errno: 0,
+          list: [{ fs_id: 12, isdir: 1, server_filename: '其他项目', size: 0 }],
+        })
+      },
+    },
+    17754,
+  )
+  const base = await app.listen({ host: '127.0.0.1', port })
+  const browser = await launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 1366, height: 900 } })
+  page.setDefaultTimeout(7500)
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
+  const card = page.getByRole('region', { name: '百度网盘账号' })
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.goto(base + '/#accounts')
+  await click('浏览网盘')
+  await page.getByText('我的作品', { exact: true }).click()
+  await page.getByText(image.name, { exact: true }).click()
+  await click('上一级')
+  await page.getByRole('button', { name: '取消选择 ' + image.name, exact: true }).waitFor()
+  await page.getByText('我的作品', { exact: true }).click()
+  await page.locator('.bd-list button[aria-pressed=true]').waitFor()
+  if (process.env.EASY_GEO_SCREEN_DIR)
+    await page.screenshot({ path: join(process.env.EASY_GEO_SCREEN_DIR, 'baidu-browse.png') })
+  await click('下载到素材库（1）')
+  await card.getByRole('button', { name: '上传到网盘' }).click()
+  await page.getByText(new RegExp(image.name)).first().waitFor()
+  await click('选择文件夹')
+  await page.getByText('我的作品', { exact: true }).click()
+  await page.getByText('这里没有子文件夹', { exact: false }).waitFor()
+  await click('新建文件夹')
+  await page.locator('.decision input').fill('封面')
+  await click('确认继续')
+  await page.getByText('我的应用数据/bdpan/我的作品/封面', { exact: true }).waitFor()
+  await page.setViewportSize({ width: 390, height: 844 })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  if (process.env.EASY_GEO_SCREEN_DIR)
+    await page.screenshot({ path: join(process.env.EASY_GEO_SCREEN_DIR, 'baidu-picker.png') })
+  await click('选择此文件夹')
+  await page
+    .locator('.bd-local input[type=file]')
+    .setInputFiles({ name: '选中的图片.png', mimeType: 'image/png', buffer: png })
+  await click('确认上传（1）')
+  await page
+    .locator('.decision')
+    .getByText(/我的作品\/封面/)
+    .waitFor()
+  await click('取消')
+  assert.equal(written.length, 0)
+  await click('确认上传（1）')
+  await click('确认继续')
+  await page.getByText(/已上传到 .*封面/).waitFor()
+  assert.deepEqual(created, ['我的作品/封面'])
+  assert.deepEqual(written, ['我的作品/封面/选中的图片.png'])
+  await click('关闭')
+  await click('内容发布')
+  await click('图文')
+  await click('百度网盘')
+  await click('备份到网盘')
+  await page.getByText('我的应用数据/bdpan/我的作品/封面', { exact: true }).waitFor()
+  await page.getByRole('checkbox', { name: /自动备份/ }).check()
+  await click('关闭')
+  await page
+    .locator('#compose-content input[type=file][multiple]')
+    .last()
+    .setInputFiles({ name: '新图.png', mimeType: 'image/png', buffer: png })
+  await page.getByText(/已备份到百度网盘/).waitFor()
+  assert.equal(written[1], '我的作品/封面/新图.png')
+  await click('百度网盘')
+  await page.getByText('我的作品', { exact: true }).click()
+  await page.getByText(image.name, { exact: true }).waitFor()
+  await click('上传到此目录')
+  await page.getByText('我的应用数据/bdpan/我的作品', { exact: true }).waitFor()
+  assert.ok(!(await page.getByRole('checkbox', { name: /自动备份/ }).isChecked()))
+  await click('其他授权目录')
+  await page.getByLabel('开放平台 Access Token').fill('test-temporary-only')
+  await click('连接并浏览')
+  await page.getByText('其他项目', { exact: true }).waitFor()
+  await click('断开其他授权目录')
+  await click('确认继续')
+  await page.getByLabel('开放平台 Access Token').waitFor()
+  assert.equal(store.history().length, 0)
+  assert.deepEqual(errors, [])
 })
 
 test('桌面工作台完成模拟授权，从网盘子目录选视频，超限文件不能导入', async (t) => {

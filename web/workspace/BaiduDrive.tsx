@@ -1,27 +1,42 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  Check,
+  CheckSquare,
   Cloud,
   CloudDownload,
   CloudUpload,
   FileImage,
   FileVideo,
   Folder,
+  FolderOpen,
+  FolderPlus,
   Link2,
   RefreshCw,
+  Square,
+  X,
 } from 'lucide-react'
 import type { Browse, Entry, Listing } from '../../src/baidu/files.ts'
 import type { Kind, Media } from '../../src/shared.ts'
 import { api } from './api.ts'
 import { approve } from './Flow.tsx'
 import { Panel, useData, useTask } from './ui.tsx'
+import {
+  BaiduFolders,
+  browsePath,
+  displayFolder,
+  FolderTrail,
+  newFolder,
+  type Target,
+} from './BaiduFolders.tsx'
+import { uploadLocal, UploadProgress, type Progress } from './Uploads.tsx'
 import './baidu.css'
 
-const backupMedia = (id: string) =>
-  api<{ name: string; action: string }>('baidu/upload', 'POST', { id, confirm: true })
+const backupMedia = (id: string, folder: string, target: Target) =>
+  api<{ name: string; action: string }>('baidu/upload', 'POST', { id, folder, target, confirm: true })
 
 // Serial backups run independently of the editor. A failed write stops the batch.
 export function useBaiduBackup(kind: Kind) {
+  const [folder, setFolder] = useState('')
+  const [target, setTarget] = useState<Target>('drive')
   const [enabled, setEnabled] = useState<Kind>()
   const [message, setMessage] = useState('')
   const generation = useRef(0)
@@ -38,8 +53,9 @@ export function useBaiduBackup(kind: Kind) {
       if (generation.current !== current) return
       setMessage('正在备份到百度网盘 · ' + item.name)
       try {
-        const result = await backupMedia(item.id)
-        if (generation.current === current) setMessage('已备份到百度网盘 · ' + result.name)
+        const result = await backupMedia(item.id, folder, target)
+        if (generation.current === current)
+          setMessage('已备份到百度网盘 · ' + displayFolder(folder, target) + '/' + result.name)
       } catch (e) {
         if (generation.current !== current) return
         change(false)
@@ -48,6 +64,18 @@ export function useBaiduBackup(kind: Kind) {
     })
   }
   return {
+    folder,
+    target,
+    choose(path: string, source: Target) {
+      if (path !== folder || target !== source) change(false)
+      setFolder(path)
+      setTarget(source)
+    },
+    disconnect() {
+      change(false)
+      setFolder('')
+      setTarget('drive')
+    },
     active: enabled === kind,
     change,
     enqueue,
@@ -55,14 +83,20 @@ export function useBaiduBackup(kind: Kind) {
   }
 }
 
-type Connection = { connected: boolean; open: boolean; username?: string; error?: string }
+type Connection = {
+  connected: boolean
+  open: boolean
+  temporary?: boolean
+  username?: string
+  error?: string
+}
 type Props = {
-  type: 'video' | 'photo'
+  type: 'video' | 'photo' | 'library'
+  initial?: 'drive' | 'backup' | 'open'
   limit: number
   maxBytes: number
   items: Media[]
-  auto: boolean
-  changeAuto: (on: boolean) => void
+  settings: ReturnType<typeof useBaiduBackup>
   canAuto: boolean
   close: () => void
   apply: (items: Media[]) => void
@@ -140,9 +174,11 @@ function BaiduLogin({ account, auth, login, task }: ReturnType<typeof useBaiduCo
 export function BaiduAccount({
   onDisconnect,
   revision,
+  browse,
 }: {
   onDisconnect: () => void
   revision: number
+  browse: (initial: 'drive' | 'backup' | 'open') => void
 }) {
   const connection = useBaiduConnection(onDisconnect, revision)
   const { account, task, connected, auth, disconnect } = connection
@@ -170,16 +206,35 @@ export function BaiduAccount({
               {status}
             </small>
             {!failed && account.data?.username && <bdi>{account.data.username}</bdi>}
+            {account.data?.open && <small>其他授权目录已连接</small>}
           </div>
-          <small>在「内容发布」中备份本地素材，或从网盘和分享链接导入视频、图片。</small>
+          <small>浏览网盘或分享链接，下载视频、图片到素材库，也可以选择文件夹上传。</small>
         </div>
-        {connected && !failed ? (
-          <button disabled={task.busy} onClick={disconnect}>
-            断开连接
-          </button>
-        ) : (
-          <BaiduLogin {...connection} />
-        )}
+        <div className="ws-row">
+          {account.data && (
+            <button
+              className="ws-cta"
+              disabled={task.busy}
+              onClick={() => browse(!connected && account.data?.open ? 'open' : 'drive')}
+            >
+              <FolderOpen size={16} />
+              浏览网盘
+            </button>
+          )}
+          {connected && !failed ? (
+            <>
+              <button disabled={task.busy} onClick={() => browse('backup')}>
+                <CloudUpload size={16} />
+                上传到网盘
+              </button>
+              <button disabled={task.busy} onClick={disconnect}>
+                断开连接
+              </button>
+            </>
+          ) : (
+            <BaiduLogin {...connection} />
+          )}
+        </div>
       </div>
       {account.error}
       {task.notice}
@@ -189,57 +244,75 @@ export function BaiduAccount({
 
 export function BaiduDrive({
   type,
+  initial = 'drive',
   limit,
   maxBytes,
   items,
-  auto,
-  changeAuto,
+  settings,
   canAuto,
   close,
   apply,
 }: Props) {
-  const connection = useBaiduConnection(() => changeAuto(false))
+  const connection = useBaiduConnection(settings.disconnect)
   const { account, task, connected, disconnect } = connection
-  const [tab, select] = useState<keyof typeof labels>('drive')
+  const [tab, select] = useState<keyof typeof labels>(initial)
+  const [choosing, choose] = useState<Target>()
+  const target = tab === 'share' ? 'drive' : settings.target
+  const folder = target === settings.target ? settings.folder : ''
+  const credential = useRef<HTMLInputElement>(null)
   const [link, setLink] = useState(''),
     [pwd, setPwd] = useState('')
   const [listing, setListing] = useState<Listing>()
   const [place, go] = useState<Browse>({ source: 'drive' })
   const [parents, setParents] = useState<Browse[]>([])
-  const [picked, pick] = useState<Entry[]>([])
+  const [picked, pick] = useState<(Entry & { location: Browse })[]>([])
+  const [filter, search] = useState('')
   const [progress, report] = useState('')
   const [saved, save] = useState<Record<string, string>>({})
+  const [uploading, setUploading] = useState<Progress>()
+  const [localFiles, setLocalFiles] = useState<File[]>([])
+  const [uploaded, setUploaded] = useState<string[]>([])
+  const localInput = useRef<HTMLInputElement>(null)
   const [completed, record] = useState<Media[]>([])
   const left = useRef(false)
   const importing = tab !== 'backup'
-  const available = tab === 'open' || connected
+  const available =
+    tab === 'open' || (tab === 'backup' && target === 'open') ? account.data?.open : connected
+  const relative = listing ? (place.path ?? '').replace(/^\//, '') : ''
   const busy = task.busy
   const video = type === 'video'
-  const format = video ? 'MP4、MOV' : 'JPG、PNG'
+  const library = type === 'library'
+  const format = library ? 'MP4、MOV、JPG、PNG' : video ? 'MP4、MOV' : 'JPG、PNG'
   const remaining = limit - completed.length
   const replacesVideo = video && items.some((m) => m.kind === 'video')
+  const visible =
+    listing?.items.filter((f) => f.name.toLowerCase().includes(filter.trim().toLowerCase())) ?? []
 
   async function list(next: Browse, stack: Browse[] = []) {
     const result = await api<Listing>('baidu/list', 'POST', next)
     setListing(result)
     go(next)
     setParents(stack)
-    pick([])
+    search('')
   }
   function reset() {
     setListing(undefined)
     pick([])
+    search('')
     setParents([])
     report('')
   }
   useEffect(() => {
     reset()
-    if (tab === 'open' || (tab === 'drive' && connected)) void task.run(() => list({ source: tab }))
-  }, [tab, connected])
+    if ((tab === 'open' && account.data?.open) || (tab === 'drive' && connected))
+      void task.run(() => list({ source: tab }))
+  }, [tab, connected, account.data?.open])
   function reason(file: Entry) {
     if (file.dir) return ''
-    if (!(video ? /\.(mp4|mov)$/i : /\.(png|jpe?g)$/i).test(file.name)) return '格式不符'
-    if (file.size > maxBytes) return '超过上限'
+    const isVideo = /\.(mp4|mov)$/i.test(file.name)
+    const isPhoto = /\.(png|jpe?g)$/i.test(file.name)
+    if (!(library ? isVideo || isPhoto : video ? isVideo : isPhoto)) return '格式不符'
+    if (file.size > (library && isPhoto ? 20 * 1024 ** 2 : maxBytes)) return '超过上限'
     if (!file.size) return '空文件'
     return ''
   }
@@ -248,7 +321,9 @@ export function BaiduDrive({
       if (
         tab === 'share' &&
         !(await approve(
-          '将以下文件转存到「我的应用数据/bdpan」下的新文件夹，再下载到本机素材库。转存会占用网盘空间。\n' +
+          '将以下文件转存到「' +
+            displayFolder(folder) +
+            '」下的新文件夹，再下载到本机素材库。转存会占用网盘空间。\n' +
             picked.map((x) => x.name).join('\n'),
         ))
       )
@@ -257,10 +332,11 @@ export function BaiduDrive({
         return
       const added = [...completed]
       try {
-        for (const { key, name, size } of picked) {
+        for (const { key, name, size, location } of picked) {
           report((tab === 'share' ? '正在转存并下载 ' : '正在下载 ') + name)
           const m = await api<Media>('baidu/import', 'POST', {
-            ...place,
+            ...location,
+            ...(tab === 'share' ? { folder } : {}),
             key,
             name,
             size,
@@ -278,22 +354,68 @@ export function BaiduDrive({
     })
   }
   function toggle(f: Entry) {
+    const selected = { ...f, location: place }
     pick((prev) =>
       prev.some((x) => x.key === f.key)
         ? prev.filter((x) => x.key !== f.key)
         : remaining === 1
-          ? [f]
-          : [...prev, f],
+          ? [selected]
+          : [...prev, selected],
     )
   }
   function backup(m: Media) {
     void task.run(async () => {
-      if (!(await approve('将「' + m.name + '」上传到百度网盘「我的应用数据/bdpan」？同名文件会保留。')))
+      if (
+        !(await approve(
+          '将「' +
+            m.name +
+            '」上传到百度网盘「' +
+            displayFolder(folder, target) +
+            '」？同名文件会保留。',
+        ))
+      )
         return
       report('正在备份 ' + m.name)
       try {
-        const r = await backupMedia(m.id)
+        const r = await backupMedia(m.id, folder, target)
         save((prev) => ({ ...prev, [m.id]: r.name }))
+      } finally {
+        report('')
+      }
+    })
+  }
+  function destination(path: string, source: Target) {
+    if (path !== settings.folder || source !== settings.target) {
+      settings.choose(path, source)
+      save({})
+      setUploaded([])
+    }
+    choose(undefined)
+  }
+  function sendLocal() {
+    void task.run(async () => {
+      if (
+        !(await approve(
+          '将以下文件保存到本机素材库，并上传到百度网盘「' +
+            displayFolder(folder, target) +
+            '」？同名文件会保留。\n' +
+            localFiles.map((f) => f.name).join('\n'),
+        ))
+      )
+        return
+      try {
+        for (const file of localFiles) {
+          if (left.current) break
+          const form = new FormData()
+          form.append('file', file)
+          const media = await uploadLocal<Media>('media', form, file.name, setUploading)
+          if (left.current) break
+          report('正在上传 ' + file.name)
+          const result = await backupMedia(media.id, folder, target)
+          setLocalFiles((files) => files.filter((f) => f !== file))
+          setUploaded((names) => [...names, result.name])
+          report('')
+        }
       } finally {
         report('')
       }
@@ -312,7 +434,6 @@ export function BaiduDrive({
         <div className="ws-between">
           <div className="ws-row bd-tabs">
             {(Object.keys(labels) as (keyof typeof labels)[]).map((id) => {
-              if (id === 'open' && !account.data?.open) return null
               const Icon = icons[id]
               return (
                 <button
@@ -338,14 +459,16 @@ export function BaiduDrive({
           )}
         </div>
         {account.error}
-        {progress ? (
+        {uploading ? (
+          <UploadProgress {...uploading} />
+        ) : progress ? (
           <p role="status" className="ws-banner">
             {progress}。返回后当前文件仍会继续传输{importing ? '，成功后可从「已上传文件」选择' : ''}。
           </p>
         ) : (
           task.notice
         )}
-        {!available && (account.data || account.error) && (
+        {!available && tab !== 'open' && (account.data || account.error) && (
           <div className="bd-connect ws-stack">
             <Cloud size={32} />
             <h3>连接百度网盘</h3>
@@ -353,36 +476,147 @@ export function BaiduDrive({
             <BaiduLogin {...connection} />
           </div>
         )}
+        {tab === 'open' && !account.data?.open && account.data && (
+          <div className="bd-connect ws-stack">
+            <h3>浏览其他网盘目录</h3>
+            <p>
+              百度网盘工具的默认授权仅限「我的应用数据/bdpan」。如有百度网盘开放平台授权，可在这里连接并浏览允许访问的目录，上传还需要目标目录的写入权限。
+            </p>
+            <p>授权令牌只保存在本机服务内存中，断开或重启后清除。请勿输入百度密码或浏览器 Cookie。</p>
+            <label>
+              开放平台 Access Token
+              <input
+                type="password"
+                ref={credential}
+                disabled={busy}
+                autoComplete="off"
+                maxLength={2048}
+              />
+            </label>
+            <div className="ws-row">
+              <button
+                className="ws-cta"
+                disabled={busy}
+                onClick={() =>
+                  void task.run(async () => {
+                    const token = credential.current?.value.trim()
+                    if (!token) throw Error('请填写百度网盘开放平台授权令牌')
+                    if (credential.current) credential.current.value = ''
+                    await api('baidu/open', 'POST', { token, confirm: true })
+                    await account.reload()
+                  })
+                }
+              >
+                连接并浏览
+              </button>
+              <a href="https://pan.baidu.com/union" target="_blank" rel="noreferrer">
+                百度网盘开放平台 ↗
+              </a>
+              <a href="https://pan.baidu.com/disk/main" target="_blank" rel="noreferrer">
+                打开百度网盘网页版 ↗
+              </a>
+            </div>
+          </div>
+        )}
+        {available && (tab === 'backup' || tab === 'share') && (
+          <div className="ws-between bd-target">
+            <div>
+              <small>{tab === 'backup' ? '上传到' : '转存到'}</small>
+              <b>{displayFolder(folder, target)}</b>
+            </div>
+            <div className="ws-row">
+              <button disabled={busy} onClick={() => choose(target)}>
+                <FolderOpen size={16} />
+                选择文件夹
+              </button>
+              {tab === 'backup' && connected && account.data?.open && (
+                <button disabled={busy} onClick={() => choose(target === 'drive' ? 'open' : 'drive')}>
+                  {target === 'drive' ? '选择其他授权目录' : '选择应用目录'}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
         {available && tab === 'backup' && (
           <>
-            <p>保存原文件到「我的应用数据/bdpan」。同名文件保留，内容不同会另存副本。</p>
+            <div className="bd-local ws-stack">
+              <div className="ws-between">
+                <div>
+                  <h3>从本机上传</h3>
+                  <small>可多选视频、图片。原件保留在素材库，网盘同名文件不会被覆盖。</small>
+                </div>
+                <input
+                  hidden
+                  ref={localInput}
+                  type="file"
+                  multiple
+                  accept=".mp4,.mov,.png,.jpeg,.jpg"
+                  aria-label="本地上传文件"
+                  onChange={(e) => {
+                    const files = Array.from(e.target.files ?? [])
+                    e.target.value = ''
+                    if (files.length) setLocalFiles(files)
+                  }}
+                />
+                <button disabled={busy} onClick={() => localInput.current?.click()}>
+                  选择本地文件
+                </button>
+              </div>
+              {localFiles.map((file, i) => (
+                <div key={i} className="ws-between bd-item">
+                  <span>
+                    {file.name} · {size(file.size)}
+                  </span>
+                  <button
+                    disabled={busy}
+                    onClick={() => setLocalFiles((files) => files.filter((f) => f !== file))}
+                  >
+                    移除
+                  </button>
+                </div>
+              ))}
+              {localFiles.length > 0 && (
+                <button className="ws-cta" disabled={busy} onClick={sendLocal}>
+                  确认上传（{localFiles.length}）
+                </button>
+              )}
+              {uploaded.length > 0 && (
+                <div role="status" className="ws-banner">
+                  已上传到 {displayFolder(folder, target)} · {uploaded.join('、')}
+                </div>
+              )}
+            </div>
+            <small>上传文件夹在当前页面生效，刷新后恢复为应用目录。更换文件夹会关闭自动备份。</small>
             {canAuto && (
               <label className="ws-check bd-auto">
                 <input
                   type="checkbox"
                   disabled={busy}
-                  checked={auto}
-                  onChange={(e) => changeAuto(e.target.checked)}
+                  checked={settings.active}
+                  onChange={(e) => settings.change(e.target.checked)}
                 />
                 本页后续上传的本地{video ? '视频' : '图片'}自动备份，刷新后关闭
               </label>
             )}
-            {items.map((m) => (
-              <div className="ws-between bd-item" key={m.id}>
-                <span>
-                  {m.name} · {size(m.size)}
-                </span>
-                {saved[m.id] ? (
-                  <small>已保存为 {saved[m.id]}</small>
-                ) : (
-                  <button disabled={busy} onClick={() => backup(m)}>
-                    <CloudUpload size={15} />
-                    上传到网盘
-                  </button>
-                )}
-              </div>
-            ))}
-            {!items.length && (
+            {library && <LibraryUploads busy={busy} backup={backup} saved={saved} />}
+            {!library && items.length > 0 && <h3>当前稿件</h3>}
+            {!library &&
+              items.map((m) => (
+                <div className="ws-between bd-item" key={m.id}>
+                  <span>
+                    {m.name} · {size(m.size)}
+                  </span>
+                  {saved[m.id] ? (
+                    <small>已保存为 {saved[m.id]}</small>
+                  ) : (
+                    <button disabled={busy} onClick={() => backup(m)}>
+                      <CloudUpload size={15} />
+                      上传到网盘
+                    </button>
+                  )}
+                </div>
+              ))}
+            {!library && !items.length && (
               <small>
                 当前稿件还没有素材。
                 {canAuto
@@ -448,20 +682,90 @@ export function BaiduDrive({
               </div>
             )}
             {tab === 'drive' && (
-              <small>
-                当前显示「我的应用数据/bdpan」。其他目录的文件可先复制到这里，或使用已配置的开放平台授权。
-              </small>
+              <div className="bd-scope">
+                <span>
+                  当前授权仅能访问「我的应用数据/bdpan」。其他文件可在百度网盘中复制到这里，再刷新列表。
+                </span>
+                <a href="https://pan.baidu.com/disk/main" target="_blank" rel="noreferrer">
+                  打开百度网盘网页版 ↗
+                </a>
+              </div>
             )}
-            {tab === 'open' && <small>读取开放平台令牌授权的目录，可能与当前连接的网盘账号不同。</small>}
+            {tab === 'open' && (
+              <div className="ws-between">
+                <small>开放平台授权可能属于其他账号。仅能读写百度允许访问的目录。</small>
+                {account.data?.temporary && (
+                  <button
+                    disabled={busy}
+                    onClick={() =>
+                      void task.run(async () => {
+                        if (!(await approve('断开其他授权目录并清除本机服务中的临时令牌？'))) return
+                        await api('baidu/open', 'DELETE')
+                        if (settings.target === 'open') settings.disconnect()
+                        await account.reload()
+                      })
+                    }
+                  >
+                    断开其他授权目录
+                  </button>
+                )}
+              </div>
+            )}
             {tab === 'share' && (
               <small>先查看分享内容。确认导入后仅转存所选文件，网盘会保留副本。</small>
             )}
             <div className="ws-between">
-              <b>
-                {tab === 'drive' ? '我的应用数据/bdpan' : labels[tab]}
-                {listing && place.path ? ' / ' + place.path.replace(/^[/]/, '') : ''}
-              </b>
+              {tab === 'drive' || tab === 'open' ? (
+                <FolderTrail
+                  target={tab}
+                  path={relative}
+                  disabled={busy}
+                  open={(path) =>
+                    void task.run(() =>
+                      list(
+                        { source: tab, path: browsePath(path, tab) },
+                        parents.slice(0, path ? path.split('/').length : 0),
+                      ),
+                    )
+                  }
+                />
+              ) : (
+                <b>
+                  {labels[tab]}
+                  {listing && place.path ? ' / ' + place.path.replace(/^[/]/, '') : ''}
+                </b>
+              )}
               <div className="ws-row">
+                {(tab === 'drive' || tab === 'open') && listing && (
+                  <>
+                    <button
+                      disabled={busy}
+                      onClick={() =>
+                        void task.run(async () => {
+                          const child = await newFolder(relative, tab)
+                          if (child)
+                            await list({ source: tab, path: browsePath(child, tab) }, [
+                              ...parents,
+                              place,
+                            ])
+                        })
+                      }
+                    >
+                      <FolderPlus size={15} />
+                      新建文件夹
+                    </button>
+                    <button
+                      disabled={busy}
+                      onClick={() => {
+                        destination(relative, tab)
+                        select('backup')
+                      }}
+                    >
+                      <CloudUpload size={15} />
+                      上传到此目录
+                    </button>
+                  </>
+                )}
                 {!!parents.length && (
                   <button
                     disabled={busy}
@@ -483,9 +787,19 @@ export function BaiduDrive({
             </div>
             {listing && (
               <>
+                {(listing.items.length > 8 || filter) && (
+                  <input
+                    type="search"
+                    aria-label="筛选本页文件"
+                    placeholder="按名称筛选本页文件和文件夹"
+                    value={filter}
+                    onChange={(e) => search(e.target.value)}
+                  />
+                )}
                 <div className="bd-list">
                   {!listing.items.length && <p>这个目录暂时没有文件</p>}
-                  {listing.items.map((f) => {
+                  {!!listing.items.length && !visible.length && <p>本页没有匹配的文件</p>}
+                  {visible.map((f) => {
                     const chosen = picked.some((x) => x.key === f.key)
                     const Icon = f.dir ? Folder : /\.(mp4|mov)$/i.test(f.name) ? FileVideo : FileImage
                     const unavailable = reason(f)
@@ -512,7 +826,9 @@ export function BaiduDrive({
                         <Icon size={18} />
                         <span>{f.name}</span>
                         <small>{f.dir ? '打开' : unavailable || size(f.size)}</small>
-                        {chosen && <Check size={16} />}
+                        {!f.dir &&
+                          !unavailable &&
+                          (chosen ? <CheckSquare size={17} /> : <Square size={17} />)}
                       </button>
                     )
                   })}
@@ -540,9 +856,34 @@ export function BaiduDrive({
                 )}
               </>
             )}
+            {picked.length > 0 && (
+              <div className="ws-row bd-selected">
+                <small>已选 {picked.length} 个</small>
+                {picked.map((f) => (
+                  <button
+                    key={f.key}
+                    disabled={busy}
+                    title={f.path}
+                    aria-label={'取消选择 ' + f.name}
+                    onClick={() => toggle(f)}
+                  >
+                    {f.name}
+                    <X size={13} />
+                  </button>
+                ))}
+                {picked.length > 1 && (
+                  <button disabled={busy} onClick={() => pick([])}>
+                    清空选择
+                  </button>
+                )}
+              </div>
+            )}
             <div className="ws-between bd-actions">
               <small>
-                {format} · 单个文件最大 {size(maxBytes)} · 可选 {remaining} 个
+                {library
+                  ? '视频 MP4、MOV ≤ 2 GB · 图片 JPG、PNG ≤ 20 MB'
+                  : format + ' · 单个文件最大 ' + size(maxBytes)}{' '}
+                · 可选 {remaining} 个
               </small>
               {completed.length > 0 && !busy && (
                 <button onClick={() => apply(completed)}>
@@ -551,13 +892,77 @@ export function BaiduDrive({
               )}
               <button className="ws-cta" disabled={!picked.length || busy} onClick={importSelected}>
                 <CloudDownload size={16} />
-                {tab === 'share' ? '转存并导入' : replacesVideo ? '替换稿件视频' : '导入到稿件'}
+                {tab === 'share'
+                  ? '转存并导入'
+                  : library
+                    ? '下载到素材库'
+                    : replacesVideo
+                      ? '替换稿件视频'
+                      : '导入到稿件'}
                 {picked.length ? '（' + picked.length + '）' : ''}
               </button>
             </div>
           </>
         )}
       </div>
+      {choosing && (
+        <BaiduFolders
+          target={choosing}
+          initial={choosing === target ? folder : ''}
+          close={() => choose(undefined)}
+          select={(path) => destination(path, choosing)}
+        />
+      )}
     </Panel>
+  )
+}
+
+function LibraryUploads({
+  busy,
+  backup,
+  saved,
+}: {
+  busy: boolean
+  backup: (m: Media) => void
+  saved: Record<string, string>
+}) {
+  const assets = useData<Media[]>('assets', [])
+  const [filter, search] = useState('')
+  const [count, show] = useState(12)
+  const matches = assets.data.filter((m) => m.name.toLowerCase().includes(filter.trim().toLowerCase()))
+  return (
+    <>
+      <div className="ws-between">
+        <h3>从素材库上传</h3>
+        <input
+          type="search"
+          aria-label="搜索素材库"
+          placeholder="搜索素材文件名"
+          value={filter}
+          onChange={(e) => {
+            search(e.target.value)
+            show(12)
+          }}
+        />
+      </div>
+      {assets.error}
+      {!matches.length && <small>没有匹配的素材。</small>}
+      {matches.slice(0, count).map((m) => (
+        <div key={m.id} className="ws-between bd-item">
+          <span>
+            {m.name} · {size(m.size)}
+          </span>
+          {saved[m.id] ? (
+            <small>已保存为 {saved[m.id]}</small>
+          ) : (
+            <button disabled={busy} onClick={() => backup(m)}>
+              <CloudUpload size={15} />
+              上传到网盘
+            </button>
+          )}
+        </div>
+      ))}
+      {matches.length > count && <button onClick={() => show(count + 20)}>显示更多</button>}
+    </>
   )
 }
