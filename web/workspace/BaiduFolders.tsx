@@ -6,11 +6,12 @@ import { askText } from './Flow.tsx'
 import { Panel, useTask } from './ui.tsx'
 
 export const driveRoot = '我的应用数据/bdpan'
-export type Target = 'drive' | 'open'
+export type Target = 'drive' | 'open' | 'oauth'
+const roots = { drive: driveRoot, open: '其他授权目录', oauth: '授权网盘' }
 export const displayFolder = (path: string, target: Target = 'drive') =>
-  (target === 'open' ? '其他授权目录' : driveRoot) + (path ? '/' + path : '')
+  roots[target] + (path ? '/' + path : '')
 export const browsePath = (path: string, target: Target) =>
-  path && target === 'open' ? '/' + path : path
+  path && target !== 'drive' ? '/' + path : path
 
 // Only strip a root when it is a complete path segment.
 export function folderInput(value: string, target: Target) {
@@ -18,8 +19,8 @@ export function folderInput(value: string, target: Target) {
     .trim()
     .replaceAll('\\', '/')
     .replace(/^\/+|\/+$/g, '')
-  const roots = target === 'drive' ? [driveRoot, 'apps/bdpan'] : ['其他授权目录']
-  for (const root of roots) {
+  const prefixes = target === 'drive' ? [driveRoot, 'apps/bdpan'] : [roots[target]]
+  for (const root of prefixes) {
     if (path === root || path.startsWith(root + '/')) {
       path = path.slice(root.length + 1)
       break
@@ -70,7 +71,7 @@ export function FolderAddress({
   )
 }
 
-export async function newFolder(folder: string, target: Target) {
+export async function newFolder(folder: string, target: Target, grantId?: string) {
   const name = (
     await askText('在「' + displayFolder(folder, target) + '」中新建文件夹，请输入名称。', '')
   )?.trim()
@@ -81,8 +82,9 @@ export async function newFolder(folder: string, target: Target) {
     (!folder && name.startsWith('-'))
   )
     throw Error('请使用有效的文件夹名称，不要输入路径。')
-  return (await api<{ path: string }>('baidu/mkdir', 'POST', { folder, name, target, confirm: true }))
-    .path
+  return (
+    await api<{ path: string }>('baidu/mkdir', 'POST', { folder, name, target, grantId, confirm: true })
+  ).path
 }
 
 export function FolderTrail({
@@ -118,11 +120,13 @@ export function FolderTrail({
 export function BaiduFolders({
   initial,
   target,
+  grantId,
   select,
   close,
 }: {
   initial: string
   target: Target
+  grantId?: string
   select: (path: string) => void
   close: () => void
 }) {
@@ -132,6 +136,7 @@ export function BaiduFolders({
   async function load(next: string, page = 1) {
     const list = await api<Listing>('baidu/list', 'POST', {
       source: target,
+      grantId,
       path: browsePath(next, target),
       page,
       foldersOnly: true,
@@ -147,7 +152,7 @@ export function BaiduFolders({
       <div className="ws-stack bd-drive">
         <small>
           {target === 'drive'
-            ? '这里只列出「我的应用数据/bdpan」下的文件夹。若要上传到其他位置，请返回并打开「其他授权目录」。'
+            ? '这里只列出「我的应用数据/bdpan」下的文件夹。其他位置可使用「目录授权」。'
             : '这是开放平台授权的目录，可能与当前百度账号不同。请选择允许写入的文件夹。'}
         </small>
         <FolderAddress
@@ -169,10 +174,10 @@ export function BaiduFolders({
               刷新
             </button>
             <button
-              disabled={!current || task.busy}
+              disabled={!current || current.list.virtual || task.busy}
               onClick={() =>
                 void task.run(async () => {
-                  const child = await newFolder(path, target)
+                  const child = await newFolder(path, target, grantId)
                   if (child) await load(child)
                 })
               }
@@ -220,10 +225,14 @@ export function BaiduFolders({
         )}
         <div className="ws-between bd-target">
           <div>
-            <small>将上传到</small>
+            <small>{current?.list.virtual ? '请进入已授权的文件夹' : '将上传到'}</small>
             <b>{displayFolder(path, target)}</b>
           </div>
-          <button className="ws-cta" disabled={!current || task.busy} onClick={() => select(path)}>
+          <button
+            className="ws-cta"
+            disabled={!current || current.list.virtual || task.busy}
+            onClick={() => select(path)}
+          >
             选择此文件夹
           </button>
         </div>

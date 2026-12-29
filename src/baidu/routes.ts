@@ -17,12 +17,15 @@ import {
   object,
   validName,
 } from './files.ts'
-import { openDrive } from './open.ts'
+import { openDrive, StaleToken } from './open.ts'
+import { directoryAuth, directoryView, type DirectoryOptions } from './oauth.ts'
 import { openWriter } from './open-upload.ts'
 
-export type BaiduOptions = { invoke?: Invoke; token?: string; request?: typeof fetch }
+export type BaiduOptions = DirectoryOptions & { invoke?: Invoke; token?: string }
 
-export function baiduRoutes({ app, store }: Context, options: BaiduOptions = {}) {
+export function baiduRoutes(ctx: Context, port: number, options: BaiduOptions = {}) {
+  const { app, store } = ctx
+  const oauth = directoryAuth(ctx, port, options)
   const invoke = options.invoke ?? cli(store.dir)
   const configured = options.token ?? process.env.EASY_GEO_BAIDU_ACCESS_TOKEN ?? ''
   const grantFile = join(store.dir, 'baidu-open.sealed')
@@ -50,8 +53,9 @@ export function baiduRoutes({ app, store }: Context, options: BaiduOptions = {})
   const mediaDir = join(store.dir, 'media')
   const confirm = z.strictObject({ confirm: z.literal(true) })
   const destination = {
+    grantId: z.uuid().optional(),
     folder: folderPath.default(''),
-    target: z.enum(['drive', 'open']).default('drive'),
+    target: z.enum(['drive', 'open', 'oauth']).default('drive'),
   }
   const selection = browse.extend({
     downloadId: z.uuid().optional(),
@@ -144,24 +148,53 @@ export function baiduRoutes({ app, store }: Context, options: BaiduOptions = {})
     await invoke(['logout'])
     return { connected: false }
   })
+  // Retry only metadata reads, never replay a write or a started transfer.
+  async function readDirectory<T>(
+    input: z.output<typeof browse>,
+    read: (client: typeof current, view?: ReturnType<typeof directoryView>) => Promise<T>,
+  ) {
+    if (input.source !== 'oauth') return read(current)
+    if (input.path === '/') input.path = ''
+    const grant = await oauth.access()
+    if (input.grantId && input.grantId !== grant.id)
+      throw new Problem('目录授权已更改，请刷新网盘。', 409)
+    const use = (auth: typeof grant) =>
+      read(access(auth.access_token), directoryView(auth.authorized_paths, input.path, input.page))
+    try {
+      return await use(grant)
+    } catch (e) {
+      if (!(e instanceof StaleToken)) throw e
+      const next = await oauth.access(grant.access_token)
+      if (next.id !== grant.id) throw new Problem('授权已更改，请刷新网盘。', 409)
+      return use(next)
+    }
+  }
+  async function writerFor(target: 'oauth' | 'open', folder: string, grantId?: string) {
+    return target === 'oauth'
+      ? openWriter(await oauth.writable(folder, grantId), options.request)
+      : current.writer
+  }
   app.post('/api/baidu/list', (req) => {
     const { foldersOnly, ...input } = browse
       .extend({ foldersOnly: z.boolean().optional() })
       .parse(req.body)
     if (foldersOnly && input.source === 'share') throw new Problem('无法上传到分享目录')
-    return current.drive.list(input, foldersOnly)
+    return readDirectory(input, async ({ drive }, view) => view ?? drive.list(input, foldersOnly))
   })
   app.post('/api/baidu/mkdir', async (req) => {
-    const { folder, name, target } = confirm.extend({ ...destination, name: folderName }).parse(req.body)
+    const { folder, name, target, grantId } = confirm
+      .extend({ ...destination, name: folderName })
+      .parse(req.body)
     const path = childPath(folder, name)
     if (!folderPath.safeParse(path).success) throw new Problem('请检查网盘文件夹名称')
-    if (target === 'open') await current.writer.mkdir('/' + path)
+    if (target !== 'drive') await (await writerFor(target, folder, grantId)).mkdir('/' + path)
     else await current.drive.mkdir(path)
     return { path }
   })
   app.post('/api/baidu/upload', async (req) => {
-    const { id, folder, target } = confirm.extend({ id: z.uuid(), ...destination }).parse(req.body)
-    const { writer } = current
+    const { id, folder, target, grantId } = confirm
+      .extend({ id: z.uuid(), ...destination })
+      .parse(req.body)
     const item = store.media([id])[0]
     if (!item) throw new Problem('素材不存在', 404)
     const file = store.file(id)
@@ -176,7 +209,8 @@ export function baiduRoutes({ app, store }: Context, options: BaiduOptions = {})
       .replace(/^[-.]+/, '')
       .slice(0, 170)
     const remote = childPath(folder, (name || item.id) + ext)
-    if (target === 'open') return writer.upload(file, '/' + remote, item.size)
+    if (target !== 'drive')
+      return (await writerFor(target, folder, grantId)).upload(file, '/' + remote, item.size)
     const result = object(await invoke(['upload', file, remote]))
     const data = object(result.data)
     const saved = data.saved_path ?? data.remote_path
@@ -201,16 +235,23 @@ export function baiduRoutes({ app, store }: Context, options: BaiduOptions = {})
     return { bytes: read ? await read() : null }
   })
   async function download(input: z.output<typeof selection>) {
-    const { drive, open } = current
     const { downloadId } = input
-    const listing = await drive.list(input)
-    const selected = listing.items.find(
-      (f) => f.key === input.key && f.name === input.name && f.size === input.size,
+    const { drive, selected, ext, stream } = await readDirectory(
+      input,
+      async ({ drive, open }, view) => {
+        if (view) throw new Problem('请先打开一个已授权的文件夹。', 403)
+        const listing = await drive.list(input)
+        const selected = listing.items.find(
+          (f) => f.key === input.key && f.name === input.name && f.size === input.size,
+        )
+        if (!selected) throw new Problem('文件已变化，请刷新列表后重新选择', 409)
+        const ext = checkFile(selected)
+        const stream =
+          input.source === 'open' || input.source === 'oauth' ? await open.read(selected) : undefined
+        return { drive, selected, ext, stream }
+      },
     )
-    if (!selected) throw new Problem('文件已变化，请刷新列表后重新选择', 409)
-    const ext = checkFile(selected)
-    if (input.source === 'open') {
-      const stream = await open.read(selected)
+    if (stream) {
       let received = 0
       if (downloadId) progress.set(downloadId, async () => received)
       return saveMedia(store, mediaDir, selected.name, stream, selected.size, (bytes) => {

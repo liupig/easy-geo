@@ -8,7 +8,8 @@ import type { Invoke } from './cli.ts'
 import type { openDrive } from './open.ts'
 
 export const browse = z.strictObject({
-  source: z.enum(['drive', 'share', 'open']),
+  source: z.enum(['drive', 'share', 'open', 'oauth']),
+  grantId: z.uuid().optional(),
   path: z.string().max(2048).default(''),
   page: z.int().min(1).max(10000).default(1),
   link: z.string().trim().max(2048).optional(),
@@ -16,7 +17,7 @@ export const browse = z.strictObject({
 })
 export type Browse = z.input<typeof browse>
 export type Entry = { name: string; path: string; key: string; dir: boolean; size: number }
-export type Listing = { items: Entry[]; more: boolean }
+export type Listing = { items: Entry[]; more: boolean; virtual?: boolean }
 export const pageSize = 100
 const invalid = () => new Problem('百度返回的文件信息不完整或与当前目录不符，请刷新列表后重试。', 502)
 const record = z.record(z.string(), z.unknown())
@@ -119,7 +120,7 @@ export function files(invoke: Invoke, open: ReturnType<typeof openDrive>) {
       if (path.startsWith('-') || !relative.split('/').every(validName))
         throw new Problem('网盘目录无效')
     }
-    if (source === 'open') {
+    if (source === 'open' || source === 'oauth') {
       const found = await open.list(path, start, pageSize, foldersOnly)
       return {
         items: found

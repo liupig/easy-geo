@@ -5,6 +5,11 @@ import { Problem } from '../workspace/errors.ts'
 import { parseDriveJson } from './cli.ts'
 
 const fault = () => new Problem('网盘开放平台读取失败，请检查授权范围和令牌有效期', 502)
+export class StaleToken extends Problem {
+  constructor() {
+    super('百度网盘令牌已失效，请重新授权。', 401)
+  }
+}
 
 // Optional, separately authorized access to existing folders outside bdpan's app directory.
 export function openDrive(token: string, request = fetch) {
@@ -19,15 +24,19 @@ export function openDrive(token: string, request = fetch) {
         throw fault()
       },
     )
-    if (!response.ok) throw fault()
     const body = await response
       .text()
       .then(parseDriveJson)
       .catch(() => {
         throw fault()
       })
-    if (body?.errno !== 0 || !Array.isArray(body.list)) throw fault()
-    return body.list as unknown[]
+    const data = body?.data ?? body
+    const errno = body?.errno || data?.errno || body?.error_code
+    if ([110, 111, 20040].includes(errno)) throw new StaleToken()
+    if (response.status === 403 || [-6, -7, -10, 6, 20031].includes(errno))
+      throw new Problem('百度未允许读取该目录或文件，请核对授权范围和应用的查看、下载权限。', 403)
+    if (!response.ok || body?.errno !== 0 || errno || !Array.isArray(data.list)) throw fault()
+    return data.list as unknown[]
   }
   function decode(value: string) {
     try {
@@ -45,20 +54,36 @@ export function openDrive(token: string, request = fetch) {
         ...(foldersOnly ? { folder: '1' } : {}),
       })
       return files.map((raw) => {
+        if (foldersOnly) {
+          const folder = z.object({ path: z.string(), isdir: z.literal(1).optional() }).safeParse(raw)
+          if (folder.success) {
+            const absolute = decode(folder.data.path)
+            const name = absolute.split('/').at(-1)!
+            if (!name || absolute !== path + '/' + name) throw fault()
+            return { name, key: 'folder:' + absolute, dir: true, size: 0 }
+          }
+        }
         const item = z
           .object({
             fs_id: z.union([z.int().positive(), z.string().regex(/^\d+$/)]),
             isdir: z.union([z.literal(0), z.literal(1)]),
             server_filename: z.string(),
-            size: z.int().nonnegative(),
+            path: z.string().optional(),
+            size: z.int().nonnegative().optional(),
           })
           .safeParse(raw)
         if (!item.success) throw fault()
         const f = item.data
-        return { name: decode(f.server_filename), key: String(f.fs_id), dir: !!f.isdir, size: f.size }
+        const name = decode(f.server_filename)
+        if (
+          (!f.isdir && f.size === undefined) ||
+          (f.path !== undefined && decode(f.path) !== path + '/' + name)
+        )
+          throw fault()
+        return { name, key: String(f.fs_id), dir: !!f.isdir, size: f.size ?? 0 }
       })
     },
-    async read(file: { key: string; size: number; name: string }) {
+    async read(file: { key: string; size: number; name: string; path: string }) {
       if (!/^\d+$/.test(file.key)) throw fault()
       const list = await query('filemetas', { fsids: '[' + file.key + ']', dlink: '1' })
       const parsed = z
@@ -66,7 +91,9 @@ export function openDrive(token: string, request = fetch) {
           fs_id: z.union([z.int(), z.string()]),
           size: z.int(),
           dlink: z.url(),
-          filename: z.string(),
+          filename: z.string().optional(),
+          server_filename: z.string().optional(),
+          path: z.string().optional(),
           errno: z.literal(0).optional(),
         })
         .safeParse(list[0])
@@ -74,7 +101,13 @@ export function openDrive(token: string, request = fetch) {
         !parsed.success ||
         String(parsed.data.fs_id) !== file.key ||
         parsed.data.size !== file.size ||
-        decode(parsed.data.filename) !== file.name
+        (parsed.data.path !== undefined && decode(parsed.data.path) !== file.path) ||
+        decode(
+          parsed.data.filename ??
+            parsed.data.server_filename ??
+            parsed.data.path?.split('/').at(-1) ??
+            '',
+        ) !== file.name
       )
         throw fault()
       let url = new URL(parsed.data.dlink)

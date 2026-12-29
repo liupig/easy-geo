@@ -102,7 +102,7 @@ export function server(
   }))
   const ctx = { app, store, queue, draft, validate: validator(store) }
   uploadRoutes(ctx, mediaDir)
-  baiduRoutes(ctx, baidu)
+  baiduRoutes(ctx, port, baidu)
   jobRoutes(ctx)
   platformRoutes(ctx)
   const directService = directRoutes(app, store, port, direct)

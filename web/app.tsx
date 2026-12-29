@@ -217,7 +217,11 @@ function App() {
   const [progress, setProgress] = useState<{ name: string; percent: number }>()
   const backup = useBaiduBackup(kind)
   const [distribution, setDistribution] = useState<Media[]>([])
-  const managingDrive = panel === 'baidu-drive' || panel === 'baidu-backup' || panel === 'baidu-open'
+  const managingDrive =
+    panel === 'baidu-drive' ||
+    panel === 'baidu-backup' ||
+    panel === 'baidu-open' ||
+    panel === 'baidu-oauth'
   const [drag, setDrag] = useState(false),
     [limit, setLimit] = useState(20)
   const timer = useRef<number>(0),
@@ -1561,7 +1565,9 @@ function App() {
         {page === 1 && (
           <BaiduAccount
             revision={epoch}
-            onDisconnect={backup.disconnect}
+            onDisconnect={() => {
+              if (backup.target === 'drive') backup.disconnect()
+            }}
             browse={(tab) => pop('baidu-' + tab)}
           />
         )}
@@ -1867,7 +1873,15 @@ function App() {
       )}
       {(panel === 'baidu' || managingDrive) && (
         <BaiduDrive
-          initial={panel === 'baidu-backup' ? 'backup' : panel === 'baidu-open' ? 'open' : 'drive'}
+          initial={
+            panel === 'baidu-backup'
+              ? 'backup'
+              : panel === 'baidu-open'
+                ? 'open'
+                : panel === 'baidu-oauth'
+                  ? 'oauth'
+                  : undefined
+          }
           type={managingDrive ? 'library' : video ? 'video' : 'photo'}
           limit={managingDrive ? 30 : video ? 1 : article ? 10 : Math.max(0, maxPhotos - d.media.length)}
           maxBytes={

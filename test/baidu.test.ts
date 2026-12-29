@@ -94,6 +94,326 @@ function fixture(t: TestContext, opts: BaiduOptions = {}, port = 17749) {
   return { ...service, commands, request, posts, dir, port }
 }
 
+const client = { appKey: 'directory-app', secretKey: 'private-client-secret' }
+const issued = (n: number, paths: string[] = ['/拍摄/本周', '/拍摄/下周', '/apps/示例']) => ({
+  errno: 0,
+  access_token: 'private-access-' + n,
+  refresh_token: 'private-refresh-' + n,
+  expires_in: 3600,
+  scope: 'nd_open_read,nd_open_write',
+  authorized_paths: paths,
+})
+async function loginDirectory(s: ReturnType<typeof fixture>) {
+  const start = await s.request('baidu/oauth', { client, confirm: true })
+  const url = new URL(start.url)
+  const redirect = 'http://127.0.0.1:' + s.port + '/baidu/oauth/callback'
+  assert.equal(url.origin + url.pathname, 'https://pan.baidu.com/union/oauth/authorize')
+  assert.equal(url.searchParams.get('show_dir'), '1')
+  assert.equal(url.searchParams.get('redirect_uri'), redirect)
+  assert.equal(url.searchParams.get('client_id'), client.appKey)
+  assert.ok(!url.href.includes(client.secretKey))
+  const state = url.searchParams.get('state')!
+  assert.match(state, /^[0-9a-f]{64}$/)
+  const callback = (value = state) =>
+    s.app.inject({
+      method: 'GET',
+      url: '/baidu/oauth/callback?code=private-code&state=' + value,
+      headers: { host: '127.0.0.1:' + s.port },
+    })
+  assert.equal((await callback('wrong')).statusCode, 403)
+  return callback
+}
+
+test('目录授权只使用一次回调，按授权子树导航和写入，隔离旧账号及分享链接', async (t) => {
+  let exchanges = 0
+  const paths: string[] = []
+  const s = fixture(t, {
+    request: async (input, init) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith('/code2token')) {
+        exchanges++
+        assert.equal(init?.method, 'POST')
+        assert.equal(init?.redirect, 'error')
+        const body = JSON.parse(String(init?.body))
+        assert.equal(body.client_secret, client.secretKey)
+        assert.equal(body.code, 'private-code')
+        assert.equal(body.redirect_uri, 'http://127.0.0.1:17749/baidu/oauth/callback')
+        return Response.json(issued(1))
+      }
+      assert.equal(url.searchParams.get('access_token'), 'private-access-1')
+      const params = init?.body instanceof URLSearchParams ? init.body : url.searchParams
+      const path = params.get('dir') ?? params.get('path')!
+      paths.push(path)
+      switch (url.searchParams.get('method')) {
+        case 'list':
+          return Response.json({ errno: 0, data: { errno: 0, list: [{ path: path + '/封面' }] } })
+        case 'create':
+          return Response.json({ errno: 0, path, isdir: 1 })
+        case 'upload':
+          assert.deepEqual(
+            Buffer.from(await ((init?.body as FormData).get('file') as File).arrayBuffer()),
+            png,
+          )
+          return Response.json({ path, size: png.length })
+        default:
+          throw Error('unexpected Baidu request')
+      }
+    },
+  })
+  const { request, dir, commands } = s
+  const callback = await loginDirectory(s)
+  assert.equal((await callback()).statusCode, 302)
+  assert.equal((await callback()).statusCode, 403)
+  assert.equal(exchanges, 1)
+  const status = await request('baidu/oauth')
+  assert.deepEqual(status.paths, issued(1).authorized_paths)
+  assert.equal(status.connected, true)
+  assert.doesNotMatch(JSON.stringify(status), /private-/)
+  assert.doesNotMatch(readFileSync(join(dir, 'baidu-directory.sealed'), 'utf8'), /private-|拍摄/)
+  const list = (path: string, code = 200) =>
+    request('baidu/list', { source: 'oauth', path, foldersOnly: true }, code)
+  assert.deepEqual(
+    (await list('')).items.map((f: { path: string }) => f.path),
+    ['/拍摄', '/apps'],
+  )
+  assert.equal((await list('/拍摄')).virtual, true)
+  await list('/拍摄/本周末', 403)
+  await list('/未授权', 403)
+  await list('/拍摄/本周/../私人', 400)
+  await list('/拍摄/本周/%2F私人', 400)
+  await request('baidu/import', { source: 'oauth', path: '/拍摄', ...chosen }, 403)
+  const write = { target: 'oauth', folder: '拍摄', confirm: true }
+  await request('baidu/mkdir', { ...write, name: '本周' }, 403)
+  assert.deepEqual(commands, [])
+  const m = await request('baidu/import', { source: 'drive', ...chosen }, 201)
+  await request('baidu/upload', { ...write, id: m.id }, 403)
+  assert.deepEqual(paths, [])
+  assert.equal((await list('/拍摄/本周')).items[0].path, '/拍摄/本周/封面')
+  await request('baidu/mkdir', { ...write, folder: '拍摄/本周', name: '新建' })
+  await request('baidu/upload', { ...write, id: m.id, folder: '拍摄/下周' })
+  assert.deepEqual(paths, ['/拍摄/本周', '/拍摄/本周/新建', '/拍摄/下周/' + image.name])
+  // A tab with auto-backup enabled must never write under a later login, even for the same path.
+  assert.equal((await (await loginDirectory(s))()).statusCode, 302)
+  assert.notEqual((await request('baidu/oauth')).id, status.id)
+  await request('baidu/upload', { ...write, id: m.id, folder: '拍摄/下周', grantId: status.id }, 409)
+  await request('baidu/list', { source: 'oauth', path: '/拍摄/本周', grantId: status.id }, 409)
+  assert.equal(paths.length, 3)
+  assert.equal((await request('baidu/list', share)).items[0].name, image.name)
+})
+
+test('全盘授权并发续期只换一次，重启后使用新凭证，失效时停止访问', async (t) => {
+  let time = Date.now()
+  let count = 0
+  let stale = false
+  const opts: BaiduOptions = {
+    now: () => time,
+    request: async (input, init) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith('/code2token')) return Response.json(issued(1, ['/']))
+      if (url.pathname.endsWith('/refreshtoken')) {
+        const body = JSON.parse(String(init?.body))
+        count++
+        assert.deepEqual(body, {
+          client_id: client.appKey,
+          client_secret: client.secretKey,
+          refresh_token: 'private-refresh-' + count,
+        })
+        if (count === 3)
+          return Response.json({ errno: 20037, errmsg: 'private-refresh-' + count }, { status: 401 })
+        stale = false
+        return Response.json(issued(count + 1, ['/']))
+      }
+      assert.equal(url.searchParams.get('dir'), '/')
+      if (stale) return Response.json({ errno: 20040 }, { status: 401 })
+      assert.equal(url.searchParams.get('access_token'), 'private-access-' + (count + 1))
+      return Response.json({ errno: 0, list: [] })
+    },
+  }
+  const s = fixture(t, opts)
+  assert.equal((await (await loginDirectory(s))()).statusCode, 302)
+  const list = () => s.request('baidu/list', { source: 'oauth' })
+  await list()
+  assert.equal(count, 0)
+  time += 3000000
+  await Promise.all([list(), list(), list()])
+  assert.equal(count, 1)
+  await s.app.close()
+  const next = server(s.dir, s.port, undefined, undefined, undefined, opts)
+  const headers = {
+    host: '127.0.0.1:' + s.port,
+    authorization: 'Bearer ' + readFileSync(join(s.dir, 'api-token'), 'utf8').trim(),
+  }
+  const root = () =>
+    next.app.inject({ url: '/api/baidu/list', method: 'POST', payload: { source: 'oauth' }, headers })
+  try {
+    assert.equal((await root()).statusCode, 200)
+    stale = true
+    assert.equal((await root()).statusCode, 200)
+    assert.equal(count, 2)
+    time += 4000000
+    const failed = await root()
+    assert.equal(failed.statusCode, 401)
+    assert.doesNotMatch(failed.body, /private-/)
+    assert.equal((await root()).statusCode, 401)
+    assert.equal(count, 3)
+    const out = await next.app.inject({ url: '/api/baidu/oauth', method: 'DELETE', headers })
+    assert.equal(out.statusCode, 200)
+    assert.ok(!existsSync(join(s.dir, 'baidu-directory.sealed')))
+    assert.equal((await root()).statusCode, 409)
+  } finally {
+    await next.app.close()
+  }
+})
+
+test('取消和超时的回调失效，未返回范围时授权失败，保留原连接', async (t) => {
+  let time = Date.now()
+  let count = 0
+  const s = fixture(t, {
+    now: () => time,
+    request: async () => Response.json(issued(++count, count === 1 ? ['/相册'] : [])),
+  })
+  const first = await loginDirectory(s)
+  assert.equal((await first()).statusCode, 302)
+  const later = await loginDirectory(s)
+  time += 600001
+  assert.equal((await later()).statusCode, 403)
+  const cancel = await loginDirectory(s)
+  await s.request('baidu/oauth/cancel', { confirm: true })
+  assert.equal((await cancel()).statusCode, 403)
+  const failed = await loginDirectory(s)
+  assert.equal((await failed()).statusCode, 502)
+  assert.equal(count, 2)
+  assert.deepEqual((await s.request('baidu/oauth')).paths, ['/相册'])
+})
+
+test('平台账号通过目录授权登录，按目录下载选中图片并预检多个平台', async (t) => {
+  const downloads: string[] = []
+  const s = fixture(
+    t,
+    {
+      invoke: async ([op]) => {
+        assert.equal(op, 'whoami')
+        return { authenticated: false }
+      },
+      request: async (input) => {
+        const url = new URL(String(input))
+        if (url.pathname.endsWith('/code2token')) return Response.json(issued(1, ['/我的视频/海报']))
+        assert.equal(url.searchParams.get('access_token'), 'private-access-1')
+        const file = {
+          path: '/我的视频/海报/' + image.name,
+          fs_id: image.key,
+          size: png.length,
+          server_filename: encodeURIComponent(image.name),
+          isdir: 0,
+        }
+        if (url.searchParams.get('method') === 'list') {
+          assert.equal(url.searchParams.get('dir'), '/我的视频/海报')
+          return Response.json({ errno: 0, list: [file] })
+        }
+        if (url.searchParams.get('method') === 'filemetas')
+          return Response.json({ errno: 0, list: [{ ...file, dlink: 'https://d.pcs.baidu.com/asset' }] })
+        assert.equal(url.hostname, 'd.pcs.baidu.com')
+        downloads.push(url.pathname)
+        return new Response(png)
+      },
+    },
+    17756,
+  )
+  const { app, port, store } = s
+  for (const id of ['xiaohongshu', 'weibo'] as const) store.setAccount(id, 'connected', '', id)
+  const base = await app.listen({ host: '127.0.0.1', port })
+  const browser = await launch()
+  t.after(() => browser.close())
+  const p = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  p.setDefaultTimeout(9500)
+  await p.context().route('https://pan.baidu.com/union/oauth/authorize?*', async (route) => {
+    const url = new URL(route.request().url())
+    const dest = new URL(url.searchParams.get('redirect_uri')!)
+    dest.searchParams.set('state', url.searchParams.get('state')!)
+    dest.searchParams.set('code', 'private-code')
+    await route.fulfill({ status: 302, headers: { location: dest.href } })
+  })
+  const click = (name: string) => p.getByRole('button', { name, exact: true }).click()
+  await p.goto(base + '/#accounts')
+  await click('授权网盘目录')
+  await p.getByLabel('AppKey').fill(client.appKey)
+  await p.getByLabel('SecretKey').fill(client.secretKey)
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  if (process.env.EASY_GEO_SCREEN_DIR)
+    await p.screenshot({ path: join(process.env.EASY_GEO_SCREEN_DIR, 'directory-login.png') })
+  await click('登录百度并选择目录')
+  await p.getByText('已授权 1 个目录').waitFor()
+  await p.getByText('我的视频', { exact: true }).click()
+  await p.getByText('海报', { exact: true }).click()
+  await p.getByText(image.name, { exact: true }).waitFor()
+  await click('选取本目录素材')
+  if (process.env.EASY_GEO_SCREEN_DIR)
+    await p.screenshot({ path: join(process.env.EASY_GEO_SCREEN_DIR, 'directory-selected.png') })
+  await click('下载并分发（1）')
+  const group = p.getByRole('group', { name: '图文发布平台' })
+  for (const name of ['小红书', '微博']) await group.getByRole('button', { name, exact: true }).click()
+  await p.getByLabel('正文', { exact: true }).fill('目录授权预检')
+  await click('预检并核对（2）')
+  await p.getByText(/预检通过，请核对后提交/).waitFor()
+  assert.deepEqual(downloads, ['/asset'])
+  assert.deepEqual(store.history(), [])
+  assert.equal(s.posts.length, 0)
+})
+
+test('目录授权下选取上传位置，切换授权后旧窗口的自动备份不会写入新账号', async (t) => {
+  const uploads: string[] = []
+  const s = fixture(
+    t,
+    {
+      request: async (input) => {
+        const url = new URL(String(input))
+        if (url.pathname.endsWith('/code2token')) return Response.json(issued(1, ['/案例/第一期']))
+        if (url.searchParams.get('method') === 'list') {
+          assert.equal(url.searchParams.get('dir'), '/案例/第一期')
+          return Response.json({ errno: 0, list: [] })
+        }
+        assert.equal(url.searchParams.get('method'), 'upload')
+        const path = url.searchParams.get('path')!
+        uploads.push(path)
+        return Response.json({ path, size: png.length })
+      },
+    },
+    17757,
+  )
+  assert.equal((await (await loginDirectory(s))()).statusCode, 302)
+  const base = await s.app.listen({ host: '127.0.0.1', port: s.port })
+  const browser = await launch()
+  t.after(() => browser.close())
+  const p = await browser.newPage({ viewport: { width: 1366, height: 900 } })
+  p.setDefaultTimeout(10000)
+  const click = (name: string) => p.getByRole('button', { name, exact: true }).click()
+  await p.goto(base)
+  await click('图文')
+  await click('百度网盘')
+  await p.getByText('已授权 1 个目录').waitFor()
+  await click('备份到网盘')
+  await click('选择文件夹')
+  await p.getByText('案例', { exact: true }).click()
+  assert.ok(await p.getByRole('button', { name: '选择此文件夹' }).isDisabled())
+  await p.getByText('第一期', { exact: true }).click()
+  await click('选择此文件夹')
+  await p.getByText('授权网盘/案例/第一期', { exact: true }).waitFor()
+  await p.getByRole('checkbox', { name: /自动备份/ }).check()
+  await click('关闭')
+  const add = (name: string) =>
+    p
+      .locator('#compose-content input[type=file][multiple]')
+      .last()
+      .setInputFiles({ name, mimeType: 'image/png', buffer: png })
+  await add('原账号.png')
+  await p.getByText(/已备份到百度网盘/).waitFor()
+  assert.equal((await (await loginDirectory(s))()).statusCode, 302)
+  await add('新账号.png')
+  await p.getByText(/自动备份已暂停/).waitFor()
+  assert.deepEqual(uploads, ['/案例/第一期/原账号.png'])
+  assert.ok(!s.commands.some((cmd) => cmd[0] === 'upload'))
+})
+
 test('百度网盘导入只保存本机素材，确认后两站共用一份下载，备份只接收已入库的 ID', async (t) => {
   const { store, request, commands, posts, queue, dir } = fixture(t)
   assert.deepEqual(await request('baidu'), { downloadProgress: true, connected: true, open: false })
