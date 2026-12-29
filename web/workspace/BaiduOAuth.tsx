@@ -65,13 +65,7 @@ export function BaiduOAuth({
   const url = link && link.attemptId === data.attemptId ? link.url : undefined
   const callbackSettings = (
     <>
-      <p>
-        在
-        <a href="https://pan.baidu.com/union/console/applist" target="_blank" rel="noreferrer">
-          百度网盘开放平台 ↗
-        </a>
-        的应用「安全设置」中添加以下地址，按需申请查看、下载和写入权限。
-      </p>
+      <p>复制下方完整地址，打开百度应用的「应用详情 → 安全设置」，添加到「OAuth 授权回调地址」。</p>
       <div className="ws-row bd-callback">
         <code>{data.redirect}</code>
         <button
@@ -86,6 +80,12 @@ export function BaiduOAuth({
           <Copy size={14} />
           {copied ? '已复制' : '复制回调地址'}
         </button>
+      </div>
+      <div className="ws-between bd-console">
+        <small>保留已有地址，用英文逗号分隔。末尾不加斜杠，修改后可能需要一小时生效。</small>
+        <a href="https://pan.baidu.com/union/console/applist" target="_blank" rel="noreferrer">
+          打开百度应用控制台 ↗
+        </a>
       </div>
     </>
   )
@@ -281,13 +281,15 @@ export function BaiduOAuth({
       {!data.exchanging &&
         (!data.connected || data.pending || managing || data.error) &&
         (!setup || data.pending) && (
-          <details className="bd-auth-help" key={data.error} open={!!data.error}>
-            <summary>登录后没有跳转？检查回调地址</summary>
+          <details
+            className="bd-auth-help"
+            key={data.pending ? 'pending' : data.error}
+            open={data.pending || !!data.error}
+          >
+            <summary>确认后停在百度页面？检查回调地址（20030）</summary>
             <div className="bd-setup ws-stack">
               {callbackSettings}
-              <small>
-                地址必须完全一致，末尾不加斜杠。百度端修改后可能需要一小时生效。旧页面无法继续时，请关闭旧页，从这里重新发起登录。
-              </small>
+              <small>回调地址生效后，从 Easy GEO 重新打开授权页。无需改选全盘或更换应用密钥。</small>
             </div>
           </details>
         )}

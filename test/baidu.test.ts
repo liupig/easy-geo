@@ -416,7 +416,12 @@ test('从旧回调返回当前网盘登录，恢复同一请求并自动显示�
   assert.equal(response?.status(), 403)
   await page.getByRole('link', { name: '返回网盘授权' }).click()
   await page.getByText(/尚未收到百度回调/).waitFor()
-  await page.getByText(/登录后没有跳转/).click()
+  await page.getByText(/确认后停在百度页面.*20030/).waitFor()
+  await page.getByRole('button', { name: '复制回调地址' }).waitFor()
+  assert.equal(
+    await page.getByRole('link', { name: /打开百度应用控制台/ }).getAttribute('href'),
+    'https://pan.baidu.com/union/console/applist',
+  )
   await page.getByText(base + '/baidu/oauth/callback', { exact: true }).waitFor()
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   await page.getByRole('button', { name: '继续百度授权' }).click()

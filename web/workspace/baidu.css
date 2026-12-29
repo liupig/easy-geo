@@ -581,6 +581,13 @@
   max-width: 100%;
   overflow-wrap: anywhere;
 }
+.bd-console small {
+  flex: 1 1 280px;
+  line-height: 1.6;
+}
+.bd-console a {
+  flex-shrink: 0;
+}
 .bd-auth-help {
   border-top: 1px solid #e4e8f0;
   padding-top: 14px;
