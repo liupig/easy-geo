@@ -87,7 +87,7 @@ Open the [local web app](http://127.0.0.1:17321/) and try importing an illustrat
 3. Select the accounts to use. In **Platform settings** (分平台设置), adjust titles, tags, categories, and disclosures. Choose **Review final drafts** (核对各平台定稿) to check required fields, images, and possible duplicates.
 4. Publish now or schedule the post. Check **Publishing history** (发布记录) for each result. If a result is unclear, check the original account before retrying to avoid duplicates.
 
-**Uploading files and running preflight checks won’t publish anything.** Drafts and media stay on your computer until you submit them to the selected destinations. [Support and verification](http://127.0.0.1:17321/#support) shows account and test results for your installation.
+**Uploading files and running preflight checks won’t publish anything.** Media stays local by default. The optional [Baidu Netdisk integration](docs/desktop.md#百度网盘素材) lets you back up media or import videos and images from your drive or a shared link before publishing. [Support and verification](http://127.0.0.1:17321/#support) shows account and test results for your installation.
 
 ## Integrations
 

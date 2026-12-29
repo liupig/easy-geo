@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { join, extname } from 'node:path'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { workspace } from './workspace/index.ts'
+import { baiduRoutes, type BaiduOptions } from './baidu/routes.ts'
 import { directRoutes, type DirectOptions } from './direct/routes.ts'
 import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
@@ -24,6 +25,7 @@ export function server(
   driver: Driver = new BrowserDriver(),
   buffer?: BufferClient,
   direct?: DirectOptions,
+  baidu?: BaiduOptions,
 ) {
   const mediaDir = join(dir, 'media')
   mkdirSync(mediaDir, { recursive: true, mode: 0o700 })
@@ -100,6 +102,7 @@ export function server(
   }))
   const ctx = { app, store, queue, draft, validate: validator(store) }
   uploadRoutes(ctx, mediaDir)
+  baiduRoutes(ctx, baidu)
   jobRoutes(ctx)
   platformRoutes(ctx)
   const directService = directRoutes(app, store, port, direct)

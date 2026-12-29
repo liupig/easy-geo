@@ -82,7 +82,7 @@ export function useTask() {
     ) : null,
   }
 }
-export function useData<T>(path: string, initial: T, interval = 0) {
+export function useData<T>(path: string, initial: T, interval = 0, revision = 0) {
   const [data, set] = useState<T>(initial),
     [error, fail] = useState('')
   const seq = useRef(0)
@@ -105,7 +105,7 @@ export function useData<T>(path: string, initial: T, interval = 0) {
       ++seq.current
       clearInterval(id)
     }
-  }, [path, interval])
+  }, [path, interval, revision])
   return { data, set, reload, error: error ? <div className="ws-alert">{error}</div> : null }
 }
 export const lines = (s: string) =>

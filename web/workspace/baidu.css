@@ -1,0 +1,126 @@
+.bd-account .ws-row > svg {
+  color: var(--accent);
+}
+.bd-account bdi,
+.bd-drive bdi {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.bd-account .dot {
+  margin-right: 6px;
+  vertical-align: 2px;
+}
+.bd-account .ws-row + small {
+  display: block;
+  margin-top: 5px;
+}
+.media-label.bd-entry {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+.bd-entry .bd-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: center;
+}
+.compose label.bd-active {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--accent);
+}
+.bd-active input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+.bd-drive .bd-connect {
+  background: var(--field);
+  border-radius: 14px;
+  padding: 28px;
+  align-items: flex-start;
+}
+.bd-connect > svg,
+.bd-list button > svg {
+  color: var(--accent);
+}
+.bd-drive p,
+.bd-list p {
+  color: var(--muted);
+  font-size: 14px;
+}
+.bd-drive .bd-share {
+  align-items: flex-end;
+}
+.bd-share label:first-child {
+  flex-grow: 4;
+}
+.bd-drive .bd-auto {
+  padding: 14px;
+  background: var(--tint);
+  color: var(--strong);
+  border-radius: 12px;
+}
+.bd-list {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: auto;
+  max-height: 52vh;
+}
+.bd-list p {
+  text-align: center;
+  padding: 32px 8px;
+}
+.bd-list button {
+  display: flex;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-radius: 0;
+  padding: 14px;
+  gap: 10px;
+  justify-content: flex-start;
+  color: var(--ink);
+}
+.bd-list button + button,
+.bd-item {
+  border-top: 1px solid var(--line);
+}
+.bd-item {
+  padding-top: 14px;
+  font-size: 14px;
+}
+.bd-list button span {
+  flex: 1;
+  min-width: 0;
+}
+.bd-list button small {
+  flex: none;
+}
+.bd-drive .bd-actions {
+  padding: 4px 0;
+}
+@media (max-width: 540px) {
+  .bd-entry .bd-links {
+    gap: 10px;
+  }
+  .bd-entry .bd-links button {
+    font-size: 12px;
+  }
+  .bd-drive .bd-tabs {
+    gap: 5px;
+  }
+  .bd-drive .bd-tabs button {
+    padding: 8px 9px;
+    gap: 4px;
+  }
+  .bd-drive .bd-connect {
+    padding: 18px;
+  }
+  .bd-drive .bd-actions .ws-cta {
+    width: 100%;
+  }
+}

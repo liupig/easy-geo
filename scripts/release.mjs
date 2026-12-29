@@ -42,6 +42,7 @@ for (const file of [
   'package.json',
   'package-lock.json',
   'scripts/start.mjs',
+  'scripts/setup-bdpan.ps1',
   'scripts/check-publisher.ts',
   'docs/desktop.md',
   'docs/publish-requirements.md',

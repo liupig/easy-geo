@@ -19,6 +19,7 @@ run('tar', [
   'start.cmd',
   'start.sh',
   'scripts/start.mjs',
+  'scripts/setup-bdpan.ps1',
   'scripts/doctor.ts',
   'docs/desktop.md',
   'skills/easy-geo/SKILL.md',

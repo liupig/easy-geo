@@ -27,6 +27,7 @@ import {
   ListChecks,
   ChevronRight,
   FileVideo,
+  Cloud,
   FileImage,
   Copy,
   Inbox,
@@ -40,6 +41,7 @@ import {
   catalog,
   issues,
   kinds,
+  mediaIds,
   site,
   status,
   specFor,
@@ -71,6 +73,7 @@ import { Integration } from './Integration.tsx'
 import { Guide } from './workspace/Guide.tsx'
 import { useRecovery, Restore } from './workspace/Recovery.tsx'
 import { Assets } from './workspace/Media.tsx'
+import { BaiduAccount, BaiduDrive, useBaiduBackup } from './workspace/BaiduDrive.tsx'
 import { MarkdownImport } from './workspace/MarkdownImport.tsx'
 import { Delivery } from './workspace/Delivery.tsx'
 import { Batch, Calendar } from './workspace/Calendar.tsx'
@@ -137,6 +140,12 @@ function jobName(d: Draft) {
 function parameterPlatform() {
   return catalog.find((p) => location.hash === '#requirements/' + p.id)?.id ?? 'douyin'
 }
+function linkedPage() {
+  if (location.hash.startsWith('#requirements')) return requirementsPage
+  if (location.hash === '#support') return supportPage
+  if (location.hash === '#accounts') return 1
+  return 0
+}
 function App() {
   const [requirements, showRequirements] = useState<Platform>(parameterPlatform)
   const [direct, openDirect] = useState<Network | undefined>(() =>
@@ -158,29 +167,20 @@ function App() {
   const [immediateAccounts, setImmediateAccounts] = useState(false)
   const [dragged, movePhoto] = useState<number>()
   const [tagsOpen, editTags] = useState(false)
-  const [page, showPage] = useState(() =>
-    location.hash.startsWith('#requirements')
-      ? requirementsPage
-      : location.hash === '#support'
-        ? supportPage
-        : 0,
-  )
+  const [page, showPage] = useState(linkedPage)
   const [online, setOnline] = useState(false)
   const coverage = useData<{ items: Coverage; warning: string } | null>('coverage', null, 15000)
   const [calendarList, openList] = useState(false)
+  function pageHash(index: number) {
+    if (index === requirementsPage) return '#requirements/' + requirements
+    if (index === supportPage) return '#support'
+    if (index === 1) return '#accounts'
+    return ''
+  }
   function setPage(index: number, afterBatch = false) {
     openList(index === 4 && afterBatch)
-    if (
-      index >= supportPage ||
-      location.hash.startsWith('#requirements') ||
-      location.hash === '#support'
-    ) {
-      const hash =
-        index === requirementsPage
-          ? '#requirements/' + requirements
-          : index === supportPage
-            ? '#support'
-            : ''
+    const hash = pageHash(index)
+    if (hash || linkedPage()) {
       history.replaceState(null, '', location.pathname + location.search + hash)
     }
     window.scrollTo(0, 0)
@@ -193,14 +193,11 @@ function App() {
     const move = () => {
       const target = networks.find((id) => location.hash === '#direct/' + id)
       openDirect(target)
-      if (location.hash.startsWith('#requirements')) {
-        showRequirements(parameterPlatform())
-        showPage(requirementsPage)
-        window.scrollTo(0, 0)
-        return
-      }
       if (target) return
-      showPage((old) => (location.hash === '#support' ? supportPage : old >= supportPage ? 0 : old))
+      const next = linkedPage()
+      if (next === requirementsPage) showRequirements(parameterPlatform())
+      if (next) window.scrollTo(0, 0)
+      showPage((old) => next || (pageHash(old) ? 0 : old))
     }
     window.addEventListener('hashchange', move)
     return () => window.removeEventListener('hashchange', move)
@@ -223,6 +220,7 @@ function App() {
   })
   const [media, setMedia] = useState<Media[]>([])
   const [progress, setProgress] = useState<{ name: string; percent: number }>()
+  const backup = useBaiduBackup(kind)
   const [drag, setDrag] = useState(false),
     [limit, setLimit] = useState(20)
   const timer = useRef<number>(0),
@@ -489,6 +487,7 @@ function App() {
         const body = new FormData()
         body.append('file', file)
         const m = await uploadLocal<Media>('media', body, file.name, setProgress)
+        if (!asCover) backup.enqueue(m)
         ids.push(m.id)
         setMedia((prev) => [...prev, m])
         update(asCover ? { cover: m.id } : { media: [...ids] })
@@ -975,15 +974,28 @@ function App() {
                 )}
                 {(video || photo) && (
                   <>
-                    <div className="section-title media-label">
+                    <div className="section-title media-label bd-entry">
                       <span>
                         {video ? '视频素材' : '图文素材 · ' + d.media.length + ' / ' + maxPhotos + ' 张'}
                       </span>
-                      <button className="link" onClick={() => pop('assets')}>
-                        <ImagePlus size={14} />
-                        已上传文件
-                      </button>
+                      <div className="bd-links">
+                        <button className="link" onClick={() => pop('baidu')}>
+                          <Cloud size={16} />
+                          百度网盘
+                        </button>
+                        <button className="link" onClick={() => pop('assets')}>
+                          <ImagePlus size={14} />
+                          已上传文件
+                        </button>
+                      </div>
                     </div>
+                    {backup.active && (
+                      <label className="bd-active">
+                        <input type="checkbox" checked onChange={() => backup.change(false)} />
+                        本地{video ? '视频' : '图片'}自动备份到百度网盘
+                      </label>
+                    )}
+                    {backup.message && <small role="status">{backup.message}</small>}
                     <div className={photo && d.media.length ? 'thumb-grid' : 'uploads'}>
                       <input
                         type="file"
@@ -1299,6 +1311,12 @@ function App() {
                     {current ? '保存新版本' : '另存草稿'}
                   </button>
                   {article && (
+                    <button onClick={() => pop('baidu')}>
+                      <Cloud size={16} />
+                      百度网盘
+                    </button>
+                  )}
+                  {article && (
                     <button onClick={() => pop('assets')}>
                       <ImagePlus size={15} />
                       已上传文件
@@ -1514,6 +1532,7 @@ function App() {
             )}
           </>
         )}
+        {page === 1 && <BaiduAccount revision={epoch} onDisconnect={() => backup.change(false)} />}
         {page === 1 && (
           <section className="card background-preference">
             <div>
@@ -1740,17 +1759,7 @@ function App() {
           media={media}
           close={() => {
             if (location.hash.startsWith('#direct/'))
-              history.replaceState(
-                null,
-                '',
-                location.pathname +
-                  location.search +
-                  (page === requirementsPage
-                    ? '#requirements/' + requirements
-                    : page === supportPage
-                      ? '#support'
-                      : ''),
-              )
+              history.replaceState(null, '', location.pathname + location.search + pageHash(page))
             openDirect(undefined)
             void directState.reload()
           }}
@@ -1821,6 +1830,34 @@ function App() {
             pop('')
             bump((n) => n + 1)
             toast('稿件版本已保存')
+          }}
+        />
+      )}
+      {panel === 'baidu' && (
+        <BaiduDrive
+          type={video ? 'video' : 'photo'}
+          limit={video ? 1 : article ? 10 : Math.max(0, maxPhotos - d.media.length)}
+          maxBytes={
+            video
+              ? (bufferTargets.length ? 1 : 2) * 1024 ** 3
+              : (photo && webSelected ? 16 : 20) * 1024 ** 2
+          }
+          items={mediaIds(d).flatMap((id) => media.filter((m) => m.id === id))}
+          auto={backup.active}
+          canAuto={!article}
+          changeAuto={backup.change}
+          close={() => pop('')}
+          apply={(files) => {
+            setMedia((ms) => [...ms, ...files])
+            if (article)
+              update({
+                body: [d.body, ...files.map((f) => '![插图](media:' + f.id + ')')]
+                  .filter(Boolean)
+                  .join('\n\n'),
+              })
+            else update({ media: [...(video ? [] : d.media), ...files.map((f) => f.id)] })
+            pop('')
+            toast('已从百度网盘导入 ' + files.length + ' 个文件')
           }}
         />
       )}
