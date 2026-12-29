@@ -1,6 +1,6 @@
 import { Poster } from './Uploads.tsx'
 import { useState } from 'react'
-import { ChevronLeft, ChevronRight, FileVideo, Image, FileText, PencilLine } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Play, Image, FileText, PencilLine } from 'lucide-react'
 import { site, resolved, modeFor, type Draft, type Platform } from '../../src/shared.ts'
 import { Preview } from './Media.tsx'
 import { Photo } from './ui.tsx'
@@ -48,7 +48,7 @@ export function PublishPreview({
   const changed = id && draft.variants?.[id]
   const empty = !value.body && !value.title && !value.tags.length
   const hasVisual = value.kind === 'photo' || value.kind === 'video'
-  const Icon = value.kind === 'photo' ? Image : value.kind === 'video' ? FileVideo : FileText
+  const Icon = value.kind === 'photo' ? Image : value.kind === 'video' ? Play : FileText
   return (
     <section className="card preview-panel" aria-label="平台效果预览">
       <div className="section-title">
@@ -90,12 +90,10 @@ export function PublishPreview({
         ) : (
           (hasVisual || empty) && (
             <div className="preview-empty">
-              <Icon size={30} strokeWidth={1.5} />
-              {value.kind === 'video' && value.media.length
-                ? videoInfo || '已添加视频'
-                : hasVisual
-                  ? '暂无素材'
-                  : '暂无内容'}
+              <span className="preview-symbol">
+                <Icon size={24} strokeWidth={1.6} />
+              </span>
+              {hasVisual ? '暂无素材' : '暂无内容'}
             </div>
           )
         )}

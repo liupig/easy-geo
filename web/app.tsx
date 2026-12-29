@@ -8,8 +8,8 @@ import {
   Images,
   FileText,
   MessageSquareText,
-  CloudUpload,
-  Monitor,
+  Plus,
+  Send,
   Check,
   X,
   ArrowUpRight,
@@ -18,7 +18,7 @@ import {
   History,
   Unplug,
   SquarePen,
-  Save,
+  Bookmark,
   Trash2,
   Terminal,
   Info,
@@ -62,7 +62,8 @@ import { DirectPanel, DirectSignIn, emptyDirect } from './Direct.tsx'
 import { networks, formats, youtubeFormat, type Network } from '../src/direct/catalog.ts'
 import { networkFields } from '../src/platforms/definition.ts'
 
-import { LibraryBig, CalendarDays, FolderPlus, ImagePlus } from 'lucide-react'
+import { LibraryBig, CalendarDays, FolderPlus, FolderOpen } from 'lucide-react'
+import { UploadArt } from './UploadArt.tsx'
 import { api } from './workspace/api.ts'
 import { Profiles, emptyAccounts } from './workspace/Accounts.tsx'
 import { Library, SaveRevision } from './workspace/Library.tsx'
@@ -168,6 +169,7 @@ function App() {
   const [dragged, movePhoto] = useState<number>()
   const [tagsOpen, editTags] = useState(false)
   const [page, showPage] = useState(linkedPage)
+  const currentSection = page === 3 || page === 4 ? 2 : page
   const [online, setOnline] = useState(false)
   const coverage = useData<{ items: Coverage; warning: string } | null>('coverage', null, 15000)
   const [calendarList, openList] = useState(false)
@@ -669,7 +671,7 @@ function App() {
           ) : !viaBuffer || (manage && id !== 'x') ? (
             <button disabled={busy || !online} className="link login" onClick={() => login(id)}>
               {viaBuffer ? (manage ? '连接 Buffer' : '连接') : '登录'}
-              <ArrowUpRight size={14} />
+              {manage && <ArrowUpRight size={14} />}
             </button>
           ) : null}
           {!manage && viaBuffer && !checked && (id !== 'youtube' || video) && (
@@ -691,7 +693,7 @@ function App() {
   return (
     <>
       <header
-        className="rail"
+        className="app-bar"
         onClickCapture={(e) => {
           const target = (e.target as Element).closest('button')
           if (target && document.querySelector('#workflow > .flow-page,.decision')) {
@@ -706,40 +708,43 @@ function App() {
         </button>
         <nav aria-label="主导航">
           {sections.slice(0, 3).map(([text, Icon], i) => (
-            <button key={text} aria-current={page === i ? 'page' : undefined} onClick={() => setPage(i)}>
-              <Icon size={17} />
+            <button
+              key={text}
+              aria-current={!direct && currentSection === i ? 'page' : undefined}
+              onClick={() => setPage(i)}
+            >
+              <Icon size={18} />
               <span>{text}</span>
             </button>
           ))}
           <button className="direct-nav" aria-pressed={!!direct} onClick={() => openDirect('youtube')}>
-            <Globe2 size={17} />
+            <Globe2 size={18} />
             <span>海外直连</span>
           </button>
         </nav>
-        <div className="rail-tools">
-          <button
-            aria-pressed={page === supportPage || page === requirementsPage}
-            onClick={() => setPage(supportPage)}
-          >
-            <ListChecks size={16} />
-            支持与验收
-          </button>
-          <button onClick={() => setDocs(true)}>
-            <Terminal size={16} />
-            外部工具接入
-          </button>
-        </div>
         <div className="service">
-          <span className="service-symbol">
-            <Monitor size={18} />
-            <i className={'dot ' + (online ? 'connected' : 'expired')} />
-          </span>
+          <i className={'dot ' + (online ? 'connected' : 'expired')} />
           <div>
             {online ? '本地服务在线' : '服务未连接'}
             <small>
               {available.length} 个平台 · 已连接 {connectedCount} 个
             </small>
           </div>
+        </div>
+        <div className="app-tools">
+          <button
+            aria-pressed={!direct && (page === supportPage || page === requirementsPage)}
+            title="支持与验收"
+            aria-label="支持与验收"
+            onClick={() => setPage(supportPage)}
+          >
+            <ListChecks size={18} />
+            <span>支持与验收</span>
+          </button>
+          <button title="外部工具接入" aria-label="外部工具接入" onClick={() => setDocs(true)}>
+            <Terminal size={18} />
+            <span>外部工具接入</span>
+          </button>
         </div>
       </header>
       <main className={'workbench page-' + page}>
@@ -800,7 +805,7 @@ function App() {
               </div>
               <div className="actions publish">
                 <button className="secondary" disabled={busy || loading} onClick={save}>
-                  <Save size={15} />
+                  <Bookmark size={16} />
                   保存草稿
                 </button>
                 <button
@@ -821,7 +826,7 @@ function App() {
                     scheduled ? () => openBatch() : chooseTargets ? () => openBatch(true) : publish
                   }
                 >
-                  {busy && <LoaderCircle className="spin" size={15} />}
+                  {busy ? <LoaderCircle className="spin" size={16} /> : <Send size={16} />}
                   {scheduled
                     ? '设置定时发布'
                     : chooseTargets
@@ -984,7 +989,7 @@ function App() {
                           百度网盘
                         </button>
                         <button className="link" onClick={() => pop('assets')}>
-                          <ImagePlus size={14} />
+                          <FolderOpen size={16} />
                           已上传文件
                         </button>
                       </div>
@@ -1024,9 +1029,7 @@ function App() {
                             void upload(e.dataTransfer.files)
                           }}
                         >
-                          <span className="cloud">
-                            <CloudUpload size={29} strokeWidth={1.8} />
-                          </span>
+                          {d.media.length ? <Plus size={18} /> : <UploadArt />}
                           <strong>
                             <em>点击上传{video ? '视频' : '图片'}</em>，或拖放文件到这里
                           </strong>
@@ -1318,11 +1321,11 @@ function App() {
                   )}
                   {article && (
                     <button onClick={() => pop('assets')}>
-                      <ImagePlus size={15} />
+                      <FolderOpen size={16} />
                       已上传文件
                     </button>
                   )}
-                  <button onClick={clear}>
+                  <button className="clear-draft" onClick={clear}>
                     <Trash2 size={14} />
                     清空
                   </button>
@@ -1350,7 +1353,7 @@ function App() {
                     aria-label="刷新账号"
                     onClick={() => run(refresh)}
                   >
-                    <RefreshCw size={14} />
+                    <RefreshCw size={16} />
                   </button>
                 </div>
                 <div className="select">
@@ -1452,25 +1455,27 @@ function App() {
               <section className="card timing">
                 <h2>发布时间</h2>
                 {webSelected && <small>YouTube 网页投稿需要页内确认，仅支持立即填稿。</small>}
-                <label>
-                  <input
-                    name="when"
-                    type="radio"
-                    checked={!scheduled}
-                    onChange={() => setScheduled(false)}
-                  />
-                  立即发布
-                </label>
-                <label>
-                  <input
-                    name="when"
-                    type="radio"
-                    checked={scheduled}
-                    disabled={webSelected}
-                    onChange={() => setScheduled(true)}
-                  />
-                  定时发布
-                </label>
+                <div className="time-options">
+                  <label>
+                    <input
+                      name="when"
+                      type="radio"
+                      checked={!scheduled}
+                      onChange={() => setScheduled(false)}
+                    />
+                    立即发布
+                  </label>
+                  <label>
+                    <input
+                      name="when"
+                      type="radio"
+                      checked={scheduled}
+                      disabled={webSelected}
+                      onChange={() => setScheduled(true)}
+                    />
+                    定时发布
+                  </label>
+                </div>
                 <button
                   className="link"
                   disabled={busy || loading || !selected.length || webSelected}

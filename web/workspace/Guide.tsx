@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Check, ChevronRight, CircleCheck, CircleDashed } from 'lucide-react'
+import { Check, CircleCheck, Circle, ShieldCheck } from 'lucide-react'
 import {
   site,
   issues,
@@ -48,7 +48,7 @@ export function Guide({
       <section className="card check-panel">
         <div className="section-title">
           <h2>发布前核对</h2>
-          <span className="badge">
+          <span className={remaining.length ? 'badge pending' : 'badge'}>
             {remaining.length ? remaining.length + ' 项待检查' : verified === d ? '已校验' : '可核对'}
           </span>
         </div>
@@ -56,7 +56,7 @@ export function Guide({
           <ul className="check-list">
             {remaining.slice(0, 3).map((e, i) => (
               <li key={i}>
-                <CircleDashed size={14} />
+                <Circle className="incomplete" size={17} />
                 {e}
               </li>
             ))}
@@ -64,11 +64,11 @@ export function Guide({
         ) : (
           <ul className="check-list">
             <li>
-              <CircleCheck size={14} />
+              <CircleCheck size={17} />
               稿件与素材符合所选平台要求
             </li>
             <li>
-              <CircleCheck size={14} />
+              <CircleCheck size={17} />
               已连接 {d.platforms.length} 个目标平台
             </li>
           </ul>
@@ -88,8 +88,8 @@ export function Guide({
               }}
             >
               <i>{n < active ? <Check size={12} /> : n + 1}</i>
+              {n === 2 && <ShieldCheck size={17} />}
               {n === 2 ? '核对各平台定稿' : label}
-              {n === 2 && <ChevronRight size={14} />}
             </button>
           ))}
         </div>

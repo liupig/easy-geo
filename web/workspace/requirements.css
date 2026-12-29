@@ -8,7 +8,7 @@
 .requirements aside {
   border-right: 1px solid var(--line);
   padding: 20px 14px;
-  background: #fafbfd;
+  background: var(--field);
   min-width: 0;
 }
 .requirements aside label {
@@ -50,7 +50,7 @@
 }
 .requirements aside nav button[aria-pressed='true'] {
   color: var(--accent);
-  background: var(--mint);
+  background: var(--tint);
 }
 .requirements nav img {
   width: 21px;
@@ -159,7 +159,7 @@
 .req-source,
 .req-note {
   border-radius: 10px;
-  background: #f1f8f7;
+  background: var(--tint);
   padding: 17px;
   font-size: 13px;
   line-height: 1.85;
@@ -170,7 +170,7 @@
 }
 .req-source.entry,
 .req-note {
-  background: #fff7e8;
+  background: var(--peach);
 }
 .req-source.entry b {
   color: var(--warn);

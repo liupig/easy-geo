@@ -23,9 +23,16 @@
 .ws-tools {
   gap: 16px;
   border-top: 1px solid var(--line);
-  padding-top: 14px;
+  padding-top: 16px;
   font-size: 13px;
   color: var(--accent);
+}
+.ws-tools .clear-draft {
+  margin-left: auto;
+  color: var(--muted);
+}
+.ws-tools .clear-draft:hover {
+  color: var(--error);
 }
 .ws-tools small,
 .ws small {
@@ -72,7 +79,8 @@
 .ws-box {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
   padding: 22px;
 
   min-width: 0;
@@ -86,7 +94,7 @@
 .ws button {
   border: 1px solid var(--line);
   background: var(--surface);
-  border-radius: 8px;
+  border-radius: 12px;
   padding: 8px 14px;
   font-size: 13px;
   font-weight: 550;
@@ -99,7 +107,7 @@
 .ws button:hover:not(:disabled),
 .ws button.ws-selected {
   color: var(--accent);
-  background: var(--mint);
+  background: var(--tint);
   border-color: var(--line);
 }
 .ws button.ws-cta {
@@ -165,8 +173,9 @@
   padding: 0;
 }
 .ws :is(select, input, textarea):focus {
-  outline: 2px solid var(--line);
-  border-color: var(--line);
+  outline: 3px solid var(--tint);
+  outline-offset: 0;
+  border-color: var(--accent);
 }
 .ws textarea {
   resize: vertical;
@@ -187,8 +196,8 @@
   overscroll-behavior: contain;
 }
 .ws-dialog::backdrop {
-  background: #191f3b59;
-  backdrop-filter: blur(2px);
+  background: #1d1d1f55;
+  backdrop-filter: blur(5px);
 }
 .ws-top {
   position: sticky;
@@ -214,7 +223,7 @@
   border-radius: 9px;
 }
 .ws .ws-banner {
-  background: var(--mint);
+  background: var(--tint);
   color: var(--accent);
 }
 .ws p {
@@ -242,7 +251,7 @@
 }
 .ws .ws-pill {
   display: inline-flex;
-  background: var(--mint);
+  background: var(--tint);
   padding: 4px 10px;
   font-size: 12px;
   color: var(--accent);
@@ -344,7 +353,7 @@
   gap: 10px;
 }
 .manuscript.active {
-  background: var(--mint);
+  background: var(--tint);
   border-color: var(--accent);
 }
 .manuscript h2 .doc-link {
@@ -388,6 +397,23 @@
   object-fit: cover;
   border-radius: 8px;
 }
+.calendar-tools .ws-row:first-child {
+  gap: 3px;
+  background: #e7e7eb;
+  border-radius: 13px;
+  padding: 4px;
+}
+.calendar-tools .ws-row:first-child button {
+  border: 0;
+  background: transparent;
+  border-radius: 10px;
+  padding: 7px 15px;
+}
+.calendar-tools .ws-row:first-child .ws-selected {
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: 0 1px 3px #0002;
+}
 .ws-week {
   grid-template-columns: repeat(7, minmax(112px, 1fr));
   gap: 10px;
@@ -420,7 +446,7 @@
 .ws-today .day-title:after {
   display: inline-block;
   content: '今天';
-  background: var(--mint);
+  background: var(--tint);
   border-radius: 15px;
   padding: 1px 6px;
   font-size: 11px;
@@ -491,6 +517,19 @@
   }
 }
 @media (max-width: 540px) {
+  .calendar-tools .ws-row {
+    width: 100%;
+    gap: 5px;
+    font-size: 13px;
+    justify-content: space-between;
+  }
+  .calendar-tools .ws-row:first-child button,
+  .calendar-tools input {
+    flex: 1;
+  }
+  .calendar-tools .ws-row button {
+    padding-inline: 9px;
+  }
   .ws .ws-grid {
     grid-template-columns: 1fr;
   }
@@ -513,7 +552,7 @@
   gap: 6px 12px;
   padding: 10px 14px;
   margin-bottom: 18px;
-  background: var(--mint);
+  background: var(--tint);
   border: 1px solid var(--line);
   border-radius: 10px;
   font-size: 13px;
@@ -533,7 +572,7 @@
     display: flex;
     justify-content: space-between;
     gap: 12px;
-    background: var(--mint);
+    background: var(--tint);
     color: var(--accent);
     border-radius: 9px;
     padding: 10px 13px;
@@ -643,7 +682,7 @@
   width: 60px;
   height: 60px;
   border-radius: 8px;
-  background: var(--mint);
+  background: var(--tint);
   object-fit: cover;
   display: grid;
   place-items: center;

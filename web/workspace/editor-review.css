@@ -1,11 +1,12 @@
 .editor-reviews {
   grid-column: 1 / -1;
   margin: 0 0 18px;
-  background: #fff;
-  border: 1px solid #d8dcf7;
-  border-radius: 15px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
   overflow: hidden;
-  color: #1e2b47;
+  color: var(--ink);
   min-width: 0;
 }
 .editor-reviews h3,
@@ -20,36 +21,36 @@
 .editor-reviews h3 {
   margin: 0;
   padding: 15px 18px;
-  background: #f4f5ff;
+  background: var(--tint);
   font-size: 16px;
 }
 .editor-reviews h3 span {
-  color: #554cca;
+  color: var(--accent);
   font-size: 14px;
 }
 .editor-review + .editor-review {
-  border-top: 1px solid #eceef7;
+  border-top: 1px solid var(--line);
 }
 .editor-reviews .editor-toggle {
   width: 100%;
   white-space: normal;
   padding: 16px 18px;
-  color: #5144be;
+  color: var(--accent);
   border: 0;
   font-size: 14px;
-  background: #fff;
+  background: var(--surface);
   text-align: left;
   justify-content: flex-start;
   height: auto;
 }
 .editor-toggle b {
-  color: #202d45;
+  color: var(--ink);
   margin-right: auto;
   overflow-wrap: anywhere;
 }
 .editor-review small,
 .editor-screen p {
-  color: #596682;
+  color: var(--muted);
   font-size: 13px;
   line-height: 1.6;
 }
@@ -60,27 +61,27 @@
   margin: 0 0 10px;
 }
 .editor-screen [role='status'] {
-  color: #92571e;
+  color: var(--warn);
 }
 .editor-tools {
   margin-bottom: 12px;
   font-size: 13px;
 }
 .editor-tools button {
-  border: 1px solid #dae0ee;
-  background: white;
-  color: #384466;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
   padding: 7px 10px;
   font-size: 13px;
   border-radius: 8px;
 }
 .editor-tools .editor-end {
   margin-left: auto;
-  color: #934b2d;
+  color: var(--error);
 }
 .editor-view {
-  background: #eef1f8;
-  border: 1px solid #dfe4f0;
+  background: var(--soft);
+  border: 1px solid var(--line);
   border-radius: 10px;
   overflow: auto;
   margin-bottom: 8px;

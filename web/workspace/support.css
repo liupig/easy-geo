@@ -1,18 +1,18 @@
 .cv-all {
   --cv-ink: var(--accent);
-  --cv-fill: var(--mint);
+  --cv-fill: var(--tint);
 }
 .cv-received {
-  --cv-ink: var(--accent);
-  --cv-fill: var(--mint);
+  --cv-ink: var(--success);
+  --cv-fill: #e5f8eb;
 }
 .cv-pending {
   --cv-ink: #805221;
   --cv-fill: #fff4df;
 }
 .cv-prepared {
-  --cv-ink: #356870;
-  --cv-fill: #e4efee;
+  --cv-ink: var(--accent);
+  --cv-fill: var(--tint);
 }
 .cv-attention {
   --cv-ink: var(--warn);
@@ -171,7 +171,7 @@
 }
 .cv-search:focus-within {
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--mint);
+  box-shadow: 0 0 0 2px var(--tint);
 }
 .cv-search input {
   min-width: 0;
@@ -269,7 +269,7 @@
   background: var(--line);
 }
 .cv-platform .cv-online:before {
-  background: var(--accent);
+  background: #30c460;
 }
 .cv-platform .brand {
   width: 31px;

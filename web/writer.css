@@ -84,17 +84,18 @@ dialog.writer {
   display: block;
   margin-top: 6px;
   padding: 8px 11px;
-  background: #fff;
+  background: var(--field);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 11px;
   min-height: 39px;
   line-height: 1.6;
 }
 .writer textarea:focus,
 .writer input:focus,
 .writer select:focus {
-  outline: 2px solid var(--line);
-  outline-offset: 1px;
+  outline: 3px solid var(--tint);
+  outline-offset: 0;
+  border-color: var(--accent);
 }
 .writer-checks {
   border-top: 1px solid var(--line);

@@ -1,6 +1,3 @@
-.md-import {
-  margin: 12px 0;
-}
 .md-actions,
 .md-pickers {
   display: flex;
@@ -47,7 +44,7 @@
 }
 .md-pickers label:hover,
 .md-pickers label:focus-within {
-  background: var(--mint);
+  background: var(--tint);
   border-color: var(--accent);
 }
 .md-pickers input[type='file'] {
